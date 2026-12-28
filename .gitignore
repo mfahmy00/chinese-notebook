@@ -1,0 +1,8 @@
+node_modules
+dist
+public/dictionary.txt
+public/hsk.json
+*.zip
+.wrangler
+.dev.vars*
+.env*

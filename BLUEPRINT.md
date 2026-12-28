@@ -1,0 +1,151 @@
+# Chinese notebook: blueprint
+
+A translator forgets each search. This app keeps every one, sorts it, and uses it to teach you the next word.
+
+## What a saved word holds
+
+| Part | Example | Where it comes from |
+|---|---|---|
+| English | bank | Dictionary (CC-CEDICT, 124,000 entries) |
+| Traditional / Simplified | 銀行 / 银行 | Dictionary |
+| Pinyin | yín háng | Dictionary |
+| Bopomofo | ㄧㄣˊ ㄏㄤˊ | Computed from the pinyin |
+| Taiwan pronunciation, if different | 垃圾: lā jī / lè sè | Dictionary |
+| Measure words | 家, 個 | Dictionary |
+| Linguistic use | noun | Vocabulary list (HSK) first, then AI |
+| Topic | work & money | AI, and you can change it |
+| Audio | (played aloud) | Your device's Chinese voice |
+| Search history | "bank", 3 Jan; "yinhang", 9 Jan | You |
+
+**The main rule: the dictionary supplies facts, AI only sorts and explains.** AI can invent words and get tones wrong. So characters and pinyin never come from an AI reply, and every reply is checked before it is used.
+
+## Phrases, grammar and pictures
+
+- **Translation is by meaning, never word for word.** The AI is told to write what native speakers really say, and to replace anything that only mirrors the English. "Word for word" is shown separately, so you can see how the Chinese is built.
+- **The dictionary still has the last word on pinyin.** Each word of a phrase is looked up. A reading it doesn't confirm is left blank instead of guessed.
+- **Grammar lessons.** Each phrase lists up to three grammar points. Tapping one opens a lesson: the pattern, an explanation starting from your phrase, how English differs, examples and common mistakes. It is written once and kept.
+- **Chinese you look up is saved by itself** when you press Enter or paste it. English isn't, because one English word can have several answers.
+- **AI chooses topics first; you have the last word.** It never changes a topic you chose.
+- **Pictures appear by themselves**, from Wikimedia Commons, with credit. The AI says what the picture should show. You can swap it, use your own photo, or remove it.
+
+## How AI is connected
+
+The app talks to Claude directly with your own key, with no server in between. The key stays on the device, or encrypted in the person's account, and is left out of backups, and the page may contact only the AI service and the photo library. All of it is in `app/ai.ts`.
+
+## Free translation for visitors
+
+People without an AI key get Google's translation, with nothing to set up.
+
+- `server/translate.ts` runs on Cloudflare and holds the site owner's Google key, saved there as the secret `GOOGLE_TRANSLATE_KEY`. Visitors never see it. Without the secret, the option simply doesn't appear.
+- **Google's free amount is 500,000 characters a month, shared by everyone.** Set the daily limit at Google to 16,000 characters, so it can't go over. The server also allows 200 characters a phrase and about 40 phrases an hour per visitor.
+- Google sends only Chinese text. The app divides it into words and works out the pinyin itself, on the device. It got 24 of 25 test sentences right. Its known weak spot is 得 meaning "must".
+- Free translations have no alternatives, topics or grammar lessons, and are credited to Google as it requires.
+- Before promoting the app widely, replace the credit's text with one of [Google's official badges](https://docs.cloud.google.com/translate/attribution).
+
+## Accounts
+
+Optional. Without one, the app works as before and keeps words on the device.
+
+- **Nobody but the person can read their data, not even the site's owner.** Words, pictures and the AI key are locked on their device before they are sent. The server keeps a name, dates, sizes and scrambled text. The limit of that promise: whoever runs the site also supplies the app, so people still have to trust them to publish an honest one.
+- **How it is locked** (`src/vault.ts`): a random secret encrypts the data (AES-256-GCM). The secret is stored wrapped by a key made from the password (PBKDF2, 600,000 rounds) and again by one made from the recovery code. The password itself is never sent.
+- **A forgotten password can't be reset by anyone.** The recovery code, shown once, is the only other way in.
+- **Each person has their own AI key**, or none. People without one use the free translation.
+- **Syncing** (`app/account.ts`): changes are sent after two seconds, and fetched when the app is opened or returned to. Two devices are merged, never overwritten: later choices win, and removed words stay removed.
+- **Signing out clears the device.** It warns first if something hasn't been saved.
+- **Guessing** is stopped after 10 tries in 15 minutes from one address.
+- **To set up:** nothing. Cloudflare makes the database, named `DB` in `wrangler.jsonc`, on the first deployment, and the tables make themselves. Add a secret named `INVITE_CODE` to let in only people who know it.
+
+## What happens when you search
+
+1. You type English, characters, pinyin or bopomofo. The app works out which.
+2. The dictionary returns the best matches, most common words first.
+   If a whole phrase has no entry, it offers the parts that do: "I want to go home" → want to, go, home.
+3. You pick the one you meant, and it is saved with the date and what you typed. If you already have it, the search is added to its history.
+4. AI gives it a topic, which you can change.
+5. The app shows words you already know that share a character: 電話 → 電腦.
+6. The word joins your reviews.
+
+## The notebook page
+
+Every saved word in one place. Choose a topic, a linguistic use, or both: "food & drink" + "verb" gives 吃 and 喝. Each category shows how many words it holds, and "not sorted yet" gathers the ones still to organise. Sort by recent, most looked up or pinyin, and quiz yourself on exactly the words showing.
+
+## How reviews work
+
+- A remembered word comes back after 1 day, then 3, then about 8, 20 and so on, up to a year. A word you often forget gets shorter gaps.
+- A forgotten word is asked again in the same quiz and starts over at 1 day.
+- **Looking a saved word up again counts as a sign you forgot it**, so it goes back into the quiz. The words you look up most are asked first.
+- Questions take turns. Reading: see the characters, recall the sound and meaning. Writing: see the English, type the Chinese in characters, pinyin or bopomofo.
+- A right sound with a wrong tone is pointed out, and the word comes back sooner. If you type no tones it counts as right, with a reminder.
+- Ten words at a time. Each topic can also be quizzed on its own. Extra practice never makes a gap longer.
+
+## On the iPhone Home Screen
+
+The site can be added to the Home Screen, where it has its own icon, opens full screen and works without a connection after the first visit. It has to be served over https, which web hosts do by default.
+
+- The Home Screen app keeps its own notebook, separate from Safari's. A backup moves words between them.
+- Downloads are unreliable inside Home Screen apps, so on an iPhone "Save a backup" opens the share sheet, and "Save to Files" keeps it.
+- After the site is updated, the first opening fetches the new version and the next one shows it.
+- Offline, a rare character not seen before may appear in the phone's own Chinese font.
+
+## Functions and their tests
+
+Built. `npm test` checks the functions. `npm run test:screen` uses the finished app in a real browser: saving, sorting, undo, backup, sound, small phones, quizzes over several days, offline use, updates, iPhone backups, accounts on several devices, and what happens when something fails.
+
+| Function | What it does | File | What the tests prove |
+|---|---|---|---|
+| `detectInput` | Tells English, characters, pinyin and bopomofo apart | `src/dictionary.ts` | Each kind is recognised |
+| `lookup` | Finds and ranks words | `src/dictionary.ts` | 19 everyday English words give the everyday Chinese word first; one word is found six different ways |
+| `breakDown` | Splits a phrase into words you can look up | `src/dictionary.ts` | Chinese and English sentences split sensibly |
+| `toToneMarks`, `toBopomofo` | Convert pinyin | `src/sounds.ts` | Bopomofo agrees with a separate list of about 11,000 words |
+| `record`, `history` | Save every search | `src/notebook.ts` | No duplicates, nothing lost, newest first |
+| `categorize` | Set a topic or linguistic use | `src/notebook.ts` | Your own choices are never overwritten by another search |
+| `browse` | Show words by category, in a chosen order | `src/notebook.ts` | Categories combine, and the counts are right |
+| `related` | Connects a word to ones you know | `src/notebook.ts` | 電話 finds 電腦 but not 火車 |
+| `save`, `load` | Keep the notebook between visits | `src/notebook.ts` | Everything survives a save and reopen |
+| `merge` | Restores a backup | `src/notebook.ts` | Nothing lost, repeated or overwritten |
+| `schedule` | Decides when a word comes back | `src/review.ts` | Gaps grow, shrink and stop at a year; cramming can't stretch them |
+| `pickForQuiz`, `questionFor` | Choose the words and the kind of question | `src/review.ts` | Due and most looked-up words come first |
+| `checkAnswer` | Marks a typed answer | `src/review.ts` | Every way of typing is accepted; tones, ü and Taiwan readings are handled |
+| `speechFor` | Prepares audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings |
+
+## The four prompts
+
+All in `src/prompts.ts`, each beside the check on its reply.
+
+| Prompt | Used when | Dropped if |
+|---|---|---|
+| **Sort words** | A saved word has no topic | The topic isn't on our list, or the word wasn't asked about |
+| **Translate** | You ask how to say something | The words don't add up to the sentence |
+| **Example sentences** | You want to see a word in use | The word is missing from the sentence |
+| **Grammar lesson** | You open a grammar point | There is no explanation, or no example passes the check |
+
+The topics: everyday basics, food & drink, home, family & people, body & health, feelings, travel & transport, places, work & money, school & study, technology, nature & weather, animals, time & numbers, shopping & clothes, hobbies & sports, culture & society.
+
+## Known limits
+
+- The prompts have not been run against the live AI yet. The tests use sample replies, good and bad, so they prove the checks work, not that the AI's Chinese is good.
+- The first photo found isn't always the best one, especially for feelings and ideas.
+- Linguistic use comes from the vocabulary list, which is generous: 光 is listed as noun, adverb, verb and adjective. It also doesn't separate readings, so 行 xíng and 行 háng show the same list.
+- Some English words rank imperfectly: "phone" puts 致電 (to phone) and 手機 above 電話.
+- Common phrases can miss the common word: "go home" doesn't find 回家, because the dictionary defines it as "to return home". Asking the AI fixes this.
+- Without an account, words are saved in one browser on one device, and only a backup file moves them. Safari can clear a site's saved data after a week without a visit.
+- A writing question may have several fair answers: "happy" could be 快樂 or 高興. The number of squares is a hint, and "Count it as right" overrules the app.
+- The iPhone features were tested in Chromium imitating an iPhone, not on a real one.
+- Sound uses the device's own voices, so it depends on having a Chinese one installed.
+
+## Order of work
+
+1. **Core** (done): the functions, prompts and tests above.
+2. **First screen** (done): search box, word card, play buttons, recent words, backup, a notebook page to browse by category, and the iPhone Home Screen app.
+3. **AI, phrases, grammar and pictures** (done). Next: try the prompts on about 50 real phrases and improve them.
+   - **Accounts and syncing** (done).
+4. **Review** (done): quizzes that bring words back at growing gaps, led by the words you look up most.
+5. **Your other ideas.**
+
+## Data credits
+
+- [LXGW WenKai TC](https://github.com/lxgw/LxgwWenkaiTC), the handwriting-style font, SIL Open Font License.
+- [Wikimedia Commons](https://commons.wikimedia.org), photos under each photographer's licence, credited beside each picture.
+- [pinyin-pro](https://github.com/zh-lx/pinyin-pro), MIT, for the pinyin of free translations.
+- [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, through the `cedict-json` package. Credit is required if the app is shared.
+- [complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary), MIT (`data/hsk-LICENSE.txt`).

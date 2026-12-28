@@ -1,0 +1,285 @@
+import { type Card, PARTS_OF_SPEECH, type PartOfSpeech } from "./dictionary.ts";
+import { type Grade, type Review, schedule } from "./review.ts";
+import type { Sorting, Suggestion } from "./prompts.ts";
+import { pinyinKey } from "./sounds.ts";
+
+export const TOPICS = [
+  "everyday basics", "food & drink", "home", "family & people", "body & health", "feelings",
+  "travel & transport", "places", "work & money", "school & study", "technology", "nature & weather",
+  "animals", "time & numbers", "shopping & clothes", "hobbies & sports", "culture & society",
+] as const;
+export type Topic = (typeof TOPICS)[number];
+
+/** One word of a phrase. There is no id when the dictionary couldn't confirm it. */
+export type Part = { text: string; pinyin: string; bopomofo: string; id: string | null; meaning: string };
+
+/** Something in a phrase worth a lesson, such as "想 + verb". */
+export type GrammarPoint = { point: string; brief: string };
+
+export type Lesson = {
+  point: string;
+  /** The pattern as a formula: "subject + 想 + verb". */
+  structure: string;
+  explanation: string[];
+  /** How it differs from English. */
+  english: string;
+  examples: Suggestion[];
+  mistakes: { wrong: string; right: string; why: string }[];
+};
+
+/** A word or a whole phrase. Both are saved, sorted and quizzed the same way. */
+export type SavedWord = {
+  card: Card;
+  topics: Topic[];
+  /** Who chose the topics. AI never changes what you chose, including choosing none. */
+  topicsBy?: "ai" | "you";
+  /** The words a phrase is made of. Missing for a single word. */
+  parts?: Part[];
+  /** When to use it. */
+  note?: string;
+  /** The phrase in English, word for word, to show how the Chinese is built. */
+  literal?: string;
+  grammar?: GrammarPoint[];
+  /** What a picture of it should show. Empty when no picture would help, as for 的. */
+  picture?: string;
+  /** You removed the picture and don't want another found. */
+  noPicture?: boolean;
+  partsOfSpeech: PartOfSpeech[];
+  /** Everything typed that led here, oldest first. Its length is how often the word was looked up. */
+  searches: { query: string; at: string }[];
+  /** When you last changed its categories or picture. Between two devices, the later change wins. */
+  changed?: string;
+  /** Missing until the word's first quiz. */
+  review?: Review;
+};
+
+/** Stands for "no category yet" when browsing. */
+export const UNSORTED = "unsorted";
+export type SortBy = "recent" | "most" | "pinyin";
+export type Browse = { topic?: string; use?: string; sort?: SortBy };
+
+type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string> };
+
+/** The word collection. It holds no file or database code, so the same class works on a phone, web page or server. */
+export class Notebook {
+  readonly #words = new Map<string, SavedWord>();
+  readonly #lessons = new Map<string, Lesson>();
+  /** When each word was removed, so another device removes it too instead of bringing it back. */
+  readonly #removed = new Map<string, string>();
+
+  /** Saves a word, or adds another search to one already saved. The user's own categories are never overwritten. */
+  record(query: string, card: Card, at: Date = new Date()): SavedWord {
+    const search = { query: query.trim(), at: at.toISOString() };
+    const existing = this.#words.get(card.id);
+    if (existing) {
+      existing.searches.push(search);
+      if (!existing.partsOfSpeech.length) existing.partsOfSpeech = [...card.partsOfSpeech];
+      return existing;
+    }
+    const word: SavedWord = { card, topics: [], partsOfSpeech: [...card.partsOfSpeech], searches: [search] };
+    this.#words.set(card.id, word);
+    return word;
+  }
+
+  get(id: string): SavedWord | undefined {
+    return this.#words.get(id);
+  }
+
+  /** All words, most recently looked up first. */
+  words(): SavedWord[] {
+    const last = (w: SavedWord) => w.searches.at(-1)!.at;
+    return [...this.#words.values()].sort((a, b) => last(b).localeCompare(last(a)));
+  }
+
+  /** Every search ever made, newest first. */
+  history(): { query: string; at: string; id: string }[] {
+    return [...this.#words.values()]
+      .flatMap((w) => w.searches.map((s) => ({ ...s, id: w.card.id })))
+      .sort((a, b) => b.at.localeCompare(a.at));
+  }
+
+  categorize(id: string, change: { topics?: Topic[]; partsOfSpeech?: PartOfSpeech[]; noPicture?: boolean }, at: Date = new Date()): SavedWord {
+    const word = this.#words.get(id);
+    if (!word) throw new Error(`"${id}" is not in the notebook`);
+    for (const t of change.topics ?? []) if (!TOPICS.includes(t)) throw new Error(`Unknown topic: ${t}`);
+    for (const p of change.partsOfSpeech ?? []) if (!PARTS_OF_SPEECH.includes(p)) throw new Error(`Unknown part of speech: ${p}`);
+    if (change.topics) {
+      word.topics = [...new Set(change.topics)];
+      word.topicsBy = "you";
+    }
+    if (change.partsOfSpeech) word.partsOfSpeech = [...new Set(change.partsOfSpeech)];
+    if (change.noPicture !== undefined) word.noPicture = change.noPicture;
+    word.changed = at.toISOString();
+    return word;
+  }
+
+  /** Saves something the AI suggested, already sorted. */
+  recordSuggestion(query: string, { card, parts, note, literal, grammar, topics, picture }: Suggestion, at: Date = new Date()): SavedWord {
+    const word = this.record(query, card, at);
+    if (parts.length) word.parts = parts;
+    if (note) word.note = note;
+    if (literal) word.literal = literal;
+    if (grammar.length) word.grammar = grammar;
+    word.picture ??= picture;
+    if (topics.length && !word.topics.length && !word.topicsBy) Object.assign(word, { topics: [...topics], topicsBy: "ai" });
+    return word;
+  }
+
+  /** Words nobody has sorted yet, newest first. */
+  toSort(): SavedWord[] {
+    return this.words().filter((w) => !w.topics.length && !w.topicsBy);
+  }
+
+  /** Fills in what is missing. If you sorted a word while the AI was thinking, yours stays. */
+  applySorting(sorted: Sorting[]): void {
+    for (const { id, topics, partsOfSpeech, picture } of sorted) {
+      const word = this.#words.get(id);
+      if (!word) continue;
+      if (!word.partsOfSpeech.length) word.partsOfSpeech = partsOfSpeech;
+      word.picture ??= picture;
+      if (!word.topics.length && !word.topicsBy) Object.assign(word, { topics, topicsBy: "ai" });
+    }
+  }
+
+  /** Every grammar point in the saved phrases, with the phrases that use it. */
+  grammar(): Map<string, SavedWord[]> {
+    const points = new Map<string, SavedWord[]>();
+    for (const word of this.words()) {
+      for (const { point } of word.grammar ?? []) points.set(point, [...(points.get(point) ?? []), word]);
+    }
+    return points;
+  }
+
+  lesson(point: string): Lesson | undefined {
+    return this.#lessons.get(point);
+  }
+
+  saveLesson(lesson: Lesson): void {
+    this.#lessons.set(lesson.point, lesson);
+  }
+
+  /** Records a quiz answer and decides when the word comes back. */
+  grade(id: string, grade: Grade, at: Date = new Date()): SavedWord {
+    const word = this.#words.get(id);
+    if (!word) throw new Error(`"${id}" is not in the notebook`);
+    word.review = schedule(word, grade, at);
+    return word;
+  }
+
+  /**
+   * The words in one topic, one linguistic use, or both, with how many words each choice would show.
+   * A word in two topics is found under both. UNSORTED finds words that have none.
+   */
+  browse({ topic, use, sort = "recent" }: Browse): { words: SavedWord[]; topics: Map<string, number>; uses: Map<string, number> } {
+    const inTopic = (w: SavedWord, name?: string) => name === undefined || (name === UNSORTED ? !w.topics.length : (w.topics as string[]).includes(name));
+    const inUse = (w: SavedWord, name?: string) => name === undefined || (name === UNSORTED ? !w.partsOfSpeech.length : (w.partsOfSpeech as string[]).includes(name));
+    const all = this.words();
+    const count = (names: readonly string[], chosen: string | undefined, matches: (w: SavedWord, name: string) => boolean) => {
+      const counts = [...names, UNSORTED].map((name) => [name, all.filter((w) => matches(w, name)).length] as const);
+      // An empty category is left out, unless it is the one being looked at.
+      return new Map(counts.filter(([name, n]) => n > 0 || name === chosen));
+    };
+    const words = all.filter((w) => inTopic(w, topic) && inUse(w, use));
+    if (sort === "most") words.sort((a, b) => b.searches.length - a.searches.length);
+    if (sort === "pinyin") {
+      const key = (w: SavedWord) => pinyinKey(w.card.pinyin);
+      words.sort((a, b) => key(a).letters.localeCompare(key(b).letters, "en") || key(a).tones.localeCompare(key(b).tones));
+    }
+    return {
+      words,
+      topics: count(TOPICS, topic, (w, name) => inTopic(w, name) && inUse(w, use)),
+      uses: count(PARTS_OF_SPEECH, use, (w, name) => inUse(w, name) && inTopic(w, topic)),
+    };
+  }
+
+  /** Words you already know that share a character with this one: 電話 → 電腦, 說話. */
+  related(id: string): { word: SavedWord; shared: string[] }[] {
+    const target = this.#words.get(id);
+    if (!target) return [];
+    const characters = new Set(target.card.traditional);
+    return this.words()
+      .filter((w) => w !== target && w.card.traditional !== target.card.traditional)
+      .map((word) => ({ word, shared: [...new Set(word.card.traditional)].filter((c) => characters.has(c)) }))
+      .filter((r) => r.shared.length > 0)
+      .sort((a, b) => b.shared.length - a.shared.length);
+  }
+
+  /**
+   * Brings in another copy of the notebook, from a backup or another device. Nothing is lost or duplicated, a word removed on
+   * either side goes unless it was used again afterwards, and both sides end up the same whichever way round they are merged.
+   */
+  merge(other: Notebook): void {
+    for (const lesson of other.#lessons.values()) if (!this.#lessons.has(lesson.point)) this.#lessons.set(lesson.point, lesson);
+    for (const theirs of other.#words.values()) {
+      const mine = this.#words.get(theirs.card.id);
+      if (!mine) {
+        this.#words.set(theirs.card.id, structuredClone(theirs));
+        continue;
+      }
+      const seen = new Set(mine.searches.map((s) => s.at + s.query));
+      mine.searches.push(...theirs.searches.filter((s) => !seen.has(s.at + s.query)));
+      mine.searches.sort((a, b) => a.at.localeCompare(b.at));
+      const later = (theirs.changed ?? "") > (mine.changed ?? "");
+      const same = theirs.changed === mine.changed;
+      if (later || (same && !mine.topics.length && !mine.topicsBy)) {
+        mine.topics = [...theirs.topics];
+        if (theirs.topicsBy) mine.topicsBy = theirs.topicsBy;
+        else delete mine.topicsBy;
+      }
+      if (later) {
+        mine.partsOfSpeech = [...theirs.partsOfSpeech];
+        if (theirs.noPicture !== undefined) mine.noPicture = theirs.noPicture;
+        mine.changed = theirs.changed;
+      } else if (!mine.partsOfSpeech.length) mine.partsOfSpeech = [...theirs.partsOfSpeech];
+      if (theirs.parts) mine.parts ??= theirs.parts;
+      if (theirs.note) mine.note ??= theirs.note;
+      if (theirs.literal) mine.literal ??= theirs.literal;
+      if (theirs.grammar) mine.grammar ??= theirs.grammar;
+      if (theirs.picture !== undefined) mine.picture ??= theirs.picture;
+      if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };
+    }
+    for (const [id, at] of other.#removed) if (at > (this.#removed.get(id) ?? "")) this.#removed.set(id, at);
+    for (const [id, at] of this.#removed) {
+      const word = this.#words.get(id);
+      if (word && at >= word.searches.at(-1)!.at && at >= (word.changed ?? "")) this.#words.delete(id);
+    }
+  }
+
+  remove(id: string, at: Date = new Date()): boolean {
+    if (!this.#words.delete(id)) return false;
+    this.#removed.set(id, at.toISOString());
+    return true;
+  }
+
+  /** Undoes a removal, on every device. */
+  putBack(word: SavedWord, at: Date = new Date()): void {
+    this.#words.set(word.card.id, { ...word, changed: at.toISOString() });
+    this.#removed.delete(word.card.id);
+  }
+
+  save(): string {
+    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}) } satisfies Saved);
+  }
+
+  /** The same text for the same content, whatever order it was added in. For telling whether two copies differ. */
+  fingerprint(): string {
+    const tidy = (value: unknown): unknown =>
+      Array.isArray(value) ? value.map(tidy)
+        : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, tidy(v)]))
+          : value;
+    const data = JSON.parse(this.save()) as Saved;
+    const by = (key: (x: any) => string) => (a: any, b: any) => (key(a) < key(b) ? -1 : 1);
+    return JSON.stringify(tidy({ ...data, words: data.words.sort(by((w) => w.card.id)), lessons: data.lessons?.sort(by((l) => l.point)) }));
+  }
+
+  static load(json: string): Notebook {
+    const data = JSON.parse(json) as Saved;
+    if (!Array.isArray(data?.words)) throw new Error("This file is not a saved notebook");
+    if (data.version !== 1) throw new Error(`This notebook was saved in an unknown format (version ${data.version})`);
+    const notebook = new Notebook();
+    for (const w of data.words) notebook.#words.set(w.card.id, w);
+    for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
+    for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
+    return notebook;
+  }
+}

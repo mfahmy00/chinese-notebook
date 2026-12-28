@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>生字簿 · Chinese notebook</title>
+    <meta name="theme-color" content="#1b56c4" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#14295a" media="(prefers-color-scheme: dark)" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="生字簿" />
+    <link rel="icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script type="module" src="/app/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="name han" href="#" lang="zh-Hant" data-home>生字簿</a>
+        <nav aria-label="Pages">
+          <a href="#" data-home>Look up</a>
+          <a href="#notebook" id="to-notebook">Notebook <span class="count" id="total"></span></a>
+          <a href="#account" id="to-account" hidden>Sign in</a>
+        </nav>
+      </div>
+      <form role="search">
+        <label for="q">Look up a word</label>
+        <input id="q" type="search" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"
+          placeholder="English, 中文, pinyin or ㄅㄆㄇ" />
+      </form>
+    </header>
+    <div class="page">
+      <main id="main"></main>
+      <aside id="saved" aria-label="My words"></aside>
+    </div>
+    <div id="notice" role="status"></div>
+  </body>
+</html>
