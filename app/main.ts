@@ -33,6 +33,9 @@ let cameFrom = "";
 
 const RECENT = 8;
 
+/** When this copy of the app was made. Filled in by the build. */
+declare const __BUILT__: string;
+
 // ------------------------------------------------------------------ Dictionary
 
 let latest = 0;
@@ -397,7 +400,8 @@ function showSaved(): void {
   document.querySelector("#total")!.textContent = words.length ? String(words.length) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
-    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), ")");
+    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), ")",
+    h("br", {}), `This version: ${new Date(__BUILT__).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
   const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for lessons, sorting and natural phrasing" : "Turn on AI translation and sorting");
   if (!words.length) {
     aside.replaceChildren(h("div", { class: "keep" }, ...[ai, installHelp(), restoreButton, credits].filter((c) => c !== false)));

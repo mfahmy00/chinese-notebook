@@ -54,4 +54,4 @@ const policy = (): Plugin => ({
 });
 
 // Relative paths, so the built app works at any address, including a subfolder.
-export default defineConfig({ base: "./", worker: { format: "es" }, plugins: [server(), offline(), policy()] });
+export default defineConfig({ base: "./", define: { __BUILT__: JSON.stringify(new Date().toISOString()) }, worker: { format: "es" }, plugins: [server(), offline(), policy()] });
