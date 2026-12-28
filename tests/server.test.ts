@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import worker from "../server/worker.ts";
+import { testDatabase } from "./d1.ts";
 
 const SITE = "https://notebook.example";
-const env = { GOOGLE_TRANSLATE_KEY: "secret-key", ASSETS: { fetch: async () => new Response("a page") } };
+const env = { DB: testDatabase(), GOOGLE_TRANSLATE_KEY: "secret-key", ASSETS: { fetch: async () => new Response("a page") } };
 let asked: { url: string; init: RequestInit }[] = [];
 let google: () => Response;
 let visitor = 0;
 
 beforeEach(() => {
+  env.DB = testDatabase();
   asked = [];
   visitor++;
   google = () => Response.json({ data: { translations: [{ translatedText: "我想回家" }] } });
@@ -26,6 +28,7 @@ test("the app can ask whether free translation is on, and never sees the key", a
   const text = await (await send(null, { method: "GET" })).text();
   assert.equal(text, '{"google":true}');
   assert.deepEqual(await result(await send(null, { method: "GET", using: { ASSETS: env.ASSETS } })), [200, { google: false }]);
+  assert.deepEqual(await result(await send(null, { method: "GET", using: { GOOGLE_TRANSLATE_KEY: "k", ASSETS: env.ASSETS } })), [200, { google: false }]);
 });
 
 test("a phrase is translated into Taiwan's traditional Chinese, and back into English", async () => {
@@ -64,4 +67,26 @@ test("Google's problems are named, without passing on its messages", async () =>
   }
   google = () => { throw new Error("offline"); };
   assert.deepEqual(await result(await send({ text: "hi", to: "zh-TW" })), [502, { problem: "google" }]);
+});
+
+test("everyone together stops at 15,000 characters a day, so Google stays free, and starts again the next day", async () => {
+  const text = "字".repeat(200);
+  const used = () => Number(env.DB.raw.prepare("SELECT SUM(characters) AS n FROM translated").get()!.n);
+  await send({ text, to: "en" });
+  env.DB.raw.exec("UPDATE translated SET characters = 14700");
+  // Several at once: only one more fits.
+  const answers = await Promise.all([1, 2, 3].map(() => { visitor++; return send({ text, to: "en" }); }));
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 429, 429]);
+  assert.equal(used(), 14_900);
+  assert.equal(asked.length, 2);
+  assert.equal((await send({ text: "短", to: "en" })).status, 200);
+  env.DB.raw.exec("UPDATE translated SET day = '2020-01-01'");
+  assert.equal((await send({ text, to: "en" })).status, 200);
+});
+
+test("if the count can't be kept, nothing is sent to Google", async () => {
+  const broken = { ...env, DB: { prepare: () => { throw new Error("down"); }, batch: async () => {} } };
+  assert.equal((await send({ text: "hi", to: "zh-TW" }, { using: broken })).status, 502);
+  assert.equal((await send({ text: "hi", to: "zh-TW" }, { using: { ...env, DB: undefined } })).status, 503);
+  assert.equal(asked.length, 0);
 });

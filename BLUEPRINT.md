@@ -37,7 +37,7 @@ The app talks to Claude directly with your own key, with no server in between. T
 People without an AI key get Google's translation, with nothing to set up.
 
 - `server/translate.ts` runs on Cloudflare and holds the site owner's Google key, saved there as the secret `GOOGLE_TRANSLATE_KEY`. Visitors never see it. Without the secret, the option simply doesn't appear.
-- **Google's free amount is 500,000 characters a month, shared by everyone.** Set the daily limit at Google to 16,000 characters, so it can't go over. The server also allows 200 characters a phrase and about 40 phrases an hour per visitor.
+- **Google's free amount is 500,000 characters a month, shared by everyone.** The site counts what it sends and stops at 15,000 a day, so it can't go over, whatever Google's own limits say. It also allows 200 characters a phrase and about 40 phrases an hour per visitor.
 - Google sends only Chinese text. The app divides it into words and works out the pinyin itself, on the device. It got 24 of 25 test sentences right. Its known weak spot is 得 meaning "must".
 - Free translations have no alternatives, topics or grammar lessons, and are credited to Google as it requires.
 - Before promoting the app widely, replace the credit's text with one of [Google's official badges](https://docs.cloud.google.com/translate/attribution).

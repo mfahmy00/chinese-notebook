@@ -27,6 +27,8 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS pictures (person INTEGER NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (person, name))",
   // Removing a person takes everything of theirs along, including when the site's owner does it by hand in the database.
   "CREATE TRIGGER IF NOT EXISTS people_gone AFTER DELETE ON people BEGIN DELETE FROM pictures WHERE person = OLD.id; DELETE FROM sessions WHERE person = OLD.id; END",
+  // How many characters were sent to Google each day, so the free amount is never passed.
+  "CREATE TABLE IF NOT EXISTS translated (day TEXT PRIMARY KEY, characters INTEGER NOT NULL)",
   "CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL)",
 ];
 async function makeTables(db: Database): Promise<void> {
@@ -37,7 +39,7 @@ async function makeTables(db: Database): Promise<void> {
 }
 const prepared = new WeakMap<Database, Promise<unknown>>();
 /** Creates the tables the first time, so setting up means only connecting an empty database. */
-function prepare(db: Database): Promise<unknown> {
+export function prepare(db: Database): Promise<unknown> {
   let ready = prepared.get(db);
   if (!ready) {
     ready = makeTables(db);

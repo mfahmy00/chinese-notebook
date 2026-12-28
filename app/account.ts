@@ -84,6 +84,9 @@ function setStatus(next: Status): void {
 let changes = 0;
 let timer = 0;
 let running: Promise<void> | null = null;
+let askedAgain = false;
+let retry = 0;
+const RETRY = 30_000;
 
 /** Call after anything worth keeping changes. Quick changes in a row are sent together. */
 export function changed(): void {
@@ -96,7 +99,17 @@ export function changed(): void {
 }
 
 export function sync(): Promise<void> {
-  running ??= pass().finally(() => { running = null; });
+  // A request made while one is under way isn't dropped: that one may be about to fail, or already past the part that matters.
+  if (running) {
+    askedAgain = true;
+    return running;
+  }
+  running = (async () => {
+    do {
+      askedAgain = false;
+      await pass();
+    } while (askedAgain);
+  })().finally(() => { running = null; });
   return running;
 }
 
@@ -113,7 +126,10 @@ async function pass(): Promise<void> {
   } catch (error) {
     const problem = error instanceof AccountProblem ? error.message : "";
     // Whatever wasn't sent stays marked, and goes with the next try.
-    setStatus(problem === "session" ? "expired" : problem === "size" ? "full" : "offline");
+    const next = problem === "session" ? "expired" : problem === "size" ? "full" : "offline";
+    setStatus(next);
+    clearTimeout(retry);
+    if (next === "offline") retry = window.setTimeout(() => void sync(), RETRY);
   }
 }
 
@@ -273,6 +289,7 @@ export async function changePassword(current: string, next: string): Promise<str
 
 async function forget(): Promise<void> {
   clearTimeout(timer);
+  clearTimeout(retry);
   for (const key of [ACCOUNT, PICTURES_SEEN]) localStorage.removeItem(key);
   vault = null;
   await keyStore((s) => s.delete("vault")).catch(() => {});

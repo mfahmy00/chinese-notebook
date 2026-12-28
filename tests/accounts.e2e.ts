@@ -212,6 +212,23 @@ test("offline changes wait, and are sent when the server is back", async () => {
   await has(laptop, "銀行");
 });
 
+test("a change made offline is sent by itself once the server is back, with nothing pressed", async () => {
+  const phone = await device();
+  await create(phone);
+  await phone.clock.install();
+  down = true;
+  await phone.getByRole("searchbox").fill("bank");
+  await phone.clock.runFor(500);
+  await phone.locator(".result", { hasText: "銀行" }).first().click();
+  await phone.clock.runFor(3000);
+  await phone.locator("#to-account").click();
+  await phone.getByText("Not saved to your account yet").waitFor();
+  down = false;
+  await phone.clock.runFor(31_000);
+  await saved(phone);
+  assert.ok((db.raw.prepare("SELECT version FROM people").get() as { version: number }).version >= 2);
+});
+
 test("when a session ends, this device's words can't end up in someone else's account", async () => {
   const phone = await device([["銀行"]]);
   await create(phone);
