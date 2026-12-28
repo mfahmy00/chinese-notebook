@@ -202,3 +202,32 @@ test("names and passwords are judged sensibly", () => {
   for (const bad of ["short", "aaaaaaaaaaaaaa", "mei-is-my-name"]) assert.ok(passwordProblem(bad, "mei"), bad);
   assert.match(newRecoveryCode(), /^([2-9A-HJ-NP-Z]{4}-){5}[2-9A-HJ-NP-Z]{4}$/);
 });
+
+test("the owner can see when each account was last used, and removing one takes everything of theirs", async () => {
+  const env = server();
+  const [mei, bo] = [browser(env), browser(env)];
+  await mei.send("POST", "/create", (await newAccount("mei")).form);
+  await bo.send("POST", "/create", (await newAccount("bo.chen")).form);
+  await mei.send("PUT", `/pictures/${"a".repeat(32)}`, "QUFB");
+  env.DB.raw.exec(`UPDATE people SET seen = seen - ${3 * 86_400_000}`);
+  await bo.send("GET", "/data");
+  // The two commands given in the README.
+  const list = env.DB.raw.prepare("SELECT name, date(seen / 1000, 'unixepoch') AS last_used FROM people ORDER BY seen").all();
+  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual(list.map((p) => [p.name, p.last_used]), [["mei", day(3)], ["bo.chen", day(0)]]);
+  env.DB.raw.exec("DELETE FROM people WHERE name = 'mei'");
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM pictures").get()!.n, 0);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM sessions").get()!.n, 1);
+  assert.equal((await mei.send("GET", "/data")).status, 401);
+  assert.equal((await bo.send("GET", "/data")).status, 200);
+});
+
+test("accounts from before last use was noted keep working, and count from now", async () => {
+  const env = server();
+  env.DB.raw.exec("CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, proof TEXT NOT NULL, wrapped TEXT NOT NULL, recovery_proof TEXT NOT NULL, recovery_wrapped TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, data TEXT, created INTEGER NOT NULL)");
+  env.DB.raw.exec("INSERT INTO people (name, proof, wrapped, recovery_proof, recovery_wrapped, data, created) VALUES ('early', 'x', 'x', 'x', 'x', 'words', 1)");
+  assert.equal((await browser(env).send("POST", "/create", (await newAccount()).form)).status, 200);
+  const early = env.DB.raw.prepare("SELECT data, seen FROM people WHERE name = 'early'").get()!;
+  assert.equal(early.data, "words");
+  assert.ok(Number(early.seen) > Date.now() - 60_000);
+});

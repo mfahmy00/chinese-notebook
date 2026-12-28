@@ -23,7 +23,7 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 
 - **Translation is by meaning, never word for word.** The AI is told to write what native speakers really say, and to replace anything that only mirrors the English. "Word for word" is shown separately, so you can see how the Chinese is built.
 - **The dictionary still has the last word on pinyin.** Each word of a phrase is looked up. A reading it doesn't confirm is left blank instead of guessed.
-- **Grammar lessons.** Each phrase lists up to three grammar points. Tapping one opens a lesson: the pattern, an explanation starting from your phrase, how English differs, examples and common mistakes. It is written once and kept.
+- **Grammar lessons.** Each phrase lists up to three grammar points. Tapping one opens a lesson: the pattern, an explanation starting from your phrase, how English differs, examples and common mistakes. It is written once and kept. Translations and example sentences are kept on the device too, up to 500, so asking again is free.
 - **Chinese you look up is saved by itself** when you press Enter or paste it. English isn't, because one English word can have several answers.
 - **AI chooses topics first; you have the last word.** It never changes a topic you chose.
 - **Pictures appear by themselves**, from Wikimedia Commons, with credit. The AI says what the picture should show. You can swap it, use your own photo, or remove it.
@@ -52,6 +52,7 @@ Optional. Without one, the app works as before and keeps words on the device.
 - **Each person has their own AI key**, or none. People without one use the free translation.
 - **Syncing** (`app/account.ts`): changes are sent after two seconds, and fetched when the app is opened or returned to. Two devices are merged, never overwritten: later choices win, and removed words stay removed.
 - **Pictures barely use the account's space.** Library photos are kept as a link, and each device fetches its own copy. Only a person's own photos are stored, up to 100 each, and they can turn that off. Pictures can also be turned off altogether.
+- **Accounts are never removed automatically.** The site notes when each was last used, and its owner can remove one by hand (see the README).
 - **Signing out clears the device.** It warns first if something hasn't been saved.
 - **Guessing** is stopped after 10 tries in 15 minutes from one address.
 - **To set up:** nothing. Cloudflare makes the database, named `DB` in `wrangler.jsonc`, on the first deployment, and the tables make themselves. Add a secret named `INVITE_CODE` to let in only people who know it.

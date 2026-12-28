@@ -307,6 +307,21 @@ test("own photos can be kept out of the account, and put back in", async () => {
   await until(async () => stored() === 1, "the photo to go back");
 });
 
+test("if an unused account was removed, the words on the device can start a new one", async () => {
+  const phone = await device([["銀行"]]);
+  await create(phone);
+  db.raw.exec("DELETE FROM sessions; DELETE FROM people");
+  await comeBack(phone);
+  await phone.getByRole("button", { name: "My account was removed. Make a new one" }).click();
+  assert.equal(await phone.getByLabel("Name").inputValue(), "mei");
+  for (const label of ["Password", "Password again"]) await phone.getByLabel(label, { exact: true }).fill(PASSWORD);
+  await phone.getByRole("button", { name: "Create account" }).click();
+  await phone.getByRole("button", { name: "I've kept it safe" }).click();
+  await saved(phone);
+  assert.deepEqual(await words(phone), ["銀行"]);
+  assert.equal(db.raw.prepare("SELECT name FROM people").all().length, 1);
+});
+
 test("pictures stored by the previous version are kept, and library copies stop taking space", async () => {
   const phone = await device([["銀行"], ["吃"]]);
   const data = `data:image/jpeg;base64,${(await jpeg(phone)).toString("base64")}`;

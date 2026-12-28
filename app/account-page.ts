@@ -120,13 +120,12 @@ function signedOutView(local: Local): Child[] {
         await signIn(value("username"), value("password"), same ? async () => {} : choice.settle);
         done("You're signed in.");
       }),
-      h("div", { class: "row" }, !expired && go("new", "Create an account"), go("forgot", "I forgot my password"),
+      h("div", { class: "row" }, go("new", expired ? "My account was removed. Make a new one" : "Create an account"), go("forgot", "I forgot my password"),
         expired && h("button", { type: "button", class: "link", click: async () => { await signOut(); await local.clear(); notify(`${name}'s words are off this device.`); local.redraw(); } }, `Take ${name}'s words off this device`))],
     new: () => [h("h1", {}, "Create an account"),
       h("p", {}, "Your words follow you to every device. They are locked with your password before they leave this one, so nobody else can read them, including whoever runs this site."),
-      form([nameField(), ...newPassword,
+      form([nameField(name), ...newPassword,
         accountsOffered().invite && field({ id: "invite", label: "Invite code", type: "text", autocomplete: "off" }), choice.box], "Create account", async (value) => {
-        onlyFor(value("username"));
         checkNew(value("username"), value("password"), value("again"));
         code = await create(value("username"), value("password"), value("invite"), choice.settle);
         done("Your account is ready.");

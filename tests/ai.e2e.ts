@@ -508,3 +508,48 @@ test("pictures can be turned off, which clears library photos, and back on", asy
   await wait(async () => (await kept()) === 1);
   assert.equal(asked.length, 1);
 });
+
+test("asking the same thing again is free, even after reopening, and you can still ask afresh", async () => {
+  const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  const ask = async (text: string) => {
+    await search(text);
+    await button(`Translate “${text}”`).click();
+    await app.page.locator(".result.phrase").first().waitFor();
+  };
+  await ask("I want to go home");
+  await wait(async () => (await app.page.evaluate(() => indexedDB.databases())).some((d) => d.name === "chinese-notebook-answers"));
+  assert.equal(await app.page.getByText("answer from last time").count(), 0);
+  await app.page.reload();
+  await ask("i want  to go home.");
+  await app.page.getByText("answer from last time, so it cost nothing").waitFor();
+  assert.equal(sent.length, 1);
+  await button("Ask again").click();
+  await wait(async () => sent.length === 2);
+  await app.page.getByText("answer from last time").waitFor({ state: "detached" });
+  await ask("I want to go home?");
+  assert.equal(sent.length, 3);
+});
+
+test("a failed answer isn't kept, and example sentences are written once", async () => {
+  let works = false;
+  const sent = await fakeAi(app.page, () => (works ? { reply: { sentences: [
+    { text: "我喝水。", english: "I drink water.", literal: "I drink water", grammar: [], picture: "", words: words(["我", "wo3"], ["喝", "he1"], ["水", "shui3"]) },
+  ] } } : { status: 400 }));
+  const notebook = new Notebook();
+  notebook.categorize(notebook.record("drink", card("喝")).card.id, { topics: ["food & drink"] });
+  await turnOn();
+  await begin(notebook);
+  await app.page.locator("#saved").getByText("喝").click();
+  await button("Write some with words I know").click();
+  await app.page.locator(".verdict.bad").waitFor();
+  works = true;
+  await button("Try again").click();
+  await app.page.locator(".result.phrase").waitFor();
+  await app.page.waitForTimeout(300);
+  await app.page.reload();
+  await button("Write some with words I know").click();
+  await app.page.locator(".result.phrase").waitFor();
+  assert.equal(sent.length, 2);
+});

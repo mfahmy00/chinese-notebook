@@ -21,18 +21,26 @@ const LARGEST_PICTURE = 400_000;
 const MOST_PICTURES = 100;
 
 const TABLES = [
-  "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, proof TEXT NOT NULL, wrapped TEXT NOT NULL, recovery_proof TEXT NOT NULL, recovery_wrapped TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, data TEXT, created INTEGER NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, proof TEXT NOT NULL, wrapped TEXT NOT NULL, recovery_proof TEXT NOT NULL, recovery_wrapped TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, data TEXT, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, person INTEGER NOT NULL, until INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS sessions_person ON sessions (person)",
   "CREATE TABLE IF NOT EXISTS pictures (person INTEGER NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (person, name))",
+  // Removing a person takes everything of theirs along, including when the site's owner does it by hand in the database.
+  "CREATE TRIGGER IF NOT EXISTS people_gone AFTER DELETE ON people BEGIN DELETE FROM pictures WHERE person = OLD.id; DELETE FROM sessions WHERE person = OLD.id; END",
   "CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL)",
 ];
+async function makeTables(db: Database): Promise<void> {
+  await db.batch(TABLES.map((sql) => db.prepare(sql)));
+  // Lets the site's owner see which accounts are still in use. The first version didn't note it, so older accounts start from now.
+  await db.prepare("ALTER TABLE people ADD COLUMN seen INTEGER NOT NULL DEFAULT 0").run().catch(() => { /* It is already there. */ });
+  await db.prepare("UPDATE people SET seen = ?1 WHERE seen = 0").bind(Date.now()).run();
+}
 const prepared = new WeakMap<Database, Promise<unknown>>();
 /** Creates the tables the first time, so setting up means only connecting an empty database. */
 function prepare(db: Database): Promise<unknown> {
   let ready = prepared.get(db);
   if (!ready) {
-    ready = db.batch(TABLES.map((sql) => db.prepare(sql)));
+    ready = makeTables(db);
     prepared.set(db, ready);
     ready.catch(() => prepared.delete(db));
   }
@@ -99,6 +107,7 @@ async function startSession(db: Database, person: number): Promise<string> {
   const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   const now = Date.now();
   await db.batch([
+    db.prepare("UPDATE people SET seen = ?1 WHERE id = ?2").bind(now, person),
     db.prepare("INSERT INTO sessions (token, person, until) VALUES (?1, ?2, ?3)").bind(await hash(token), person, now + SESSION_DAYS * DAY),
     db.prepare("DELETE FROM sessions WHERE until < ?1").bind(now),
     db.prepare("DELETE FROM tries WHERE until < ?1").bind(now),
@@ -108,11 +117,15 @@ async function startSession(db: Database, person: number): Promise<string> {
 const endSession = `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`;
 const tokenOf = (request: Request) => request.headers.get("cookie")?.match(/(?:^|;\s*)__Host-session=([0-9a-f]{64})(?:;|$)/)?.[1];
 
-type Person = { id: number; name: string; proof: string; wrapped: string; recovery_proof: string; recovery_wrapped: string };
+type Person = { id: number; name: string; proof: string; wrapped: string; recovery_proof: string; recovery_wrapped: string; seen?: number };
 async function whoIs(db: Database, request: Request): Promise<Person | null> {
   const token = tokenOf(request);
   if (!token) return null;
-  return db.prepare("SELECT p.id, p.name, p.proof, p.wrapped, p.recovery_proof, p.recovery_wrapped FROM sessions s JOIN people p ON p.id = s.person WHERE s.token = ?1 AND s.until > ?2").bind(await hash(token), Date.now()).first<Person>();
+  const now = Date.now();
+  const person = await db.prepare("SELECT p.id, p.name, p.proof, p.wrapped, p.recovery_proof, p.recovery_wrapped, p.seen FROM sessions s JOIN people p ON p.id = s.person WHERE s.token = ?1 AND s.until > ?2").bind(await hash(token), now).first<Person>();
+  // Once a day is enough to know an account is in use.
+  if (person && now - person.seen! > DAY) await db.prepare("UPDATE people SET seen = ?1 WHERE id = ?2").bind(now, person.id).run();
+  return person;
 }
 const byName = (db: Database, name: string) => db.prepare("SELECT id, name, proof, wrapped, recovery_proof, recovery_wrapped FROM people WHERE name = ?1").bind(name).first<Person>();
 
@@ -172,7 +185,7 @@ async function handle(request: Request, env: AccountsEnv, path: string): Promise
     if (current !== person.proof && current !== person.recovery_proof) throw new Refusal(401, "wrong");
     await db.prepare("DELETE FROM tries WHERE who = ?1").bind(counter).run();
     if (path === "/delete") {
-      await db.batch(["pictures", "sessions"].map((table) => db.prepare(`DELETE FROM ${table} WHERE person = ?1`).bind(person.id)).concat(db.prepare("DELETE FROM people WHERE id = ?1").bind(person.id)));
+      await db.prepare("DELETE FROM people WHERE id = ?1").bind(person.id).run();
       return reply(200, {}, endSession);
     }
     const { proof, wrapped, recoveryProof, recoveryWrapped } = body;

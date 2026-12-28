@@ -8,6 +8,7 @@ import { pickForQuiz, whenDue } from "../src/review.ts";
 import { account, accountsOffered, changed, startAccounts } from "./account.ts";
 import { accountView, onAccountPage } from "./account-page.ts";
 import { aiSettings, forgetAi } from "./ai.ts";
+import { forgetAnswers } from "./answers.ts";
 import { characters, type Child, h, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
 import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPictures, pictureImage, pictureOf, picturePanel, restorePictures, setPicture } from "./pictures.ts";
@@ -110,6 +111,7 @@ async function clearDevice(): Promise<void> {
   saveNotebook(notebook);
   forgetAi();
   forgetPrefs();
+  await forgetAnswers();
   await forgetPictures().catch(() => {});
   showSaved();
 }

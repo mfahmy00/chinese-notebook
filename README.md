@@ -21,3 +21,21 @@ The site runs on Cloudflare Workers. Once this repository is connected there (th
 - The accounts database is made on the first deployment.
 - Optional secrets, added in the dashboard and never in the code: `GOOGLE_TRANSLATE_KEY` for free translation, and `INVITE_CODE` to limit who can sign up.
 - `npx wrangler dev` runs the whole thing on your computer, server included.
+
+## Looking after accounts
+
+Nothing is ever removed automatically. To remove an account, open the `chinese-notebook` database in the Cloudflare dashboard (Storage & Databases, then D1), and use its Console.
+
+See who has an account and when each was last used, the longest unused first:
+
+```sql
+SELECT name, date(seen / 1000, 'unixepoch') AS last_used FROM people ORDER BY seen;
+```
+
+Remove one, with everything it stored. This can't be undone:
+
+```sql
+DELETE FROM people WHERE name = 'their-name';
+```
+
+The words on that person's own device stay there, and they can use them to start a new account.
