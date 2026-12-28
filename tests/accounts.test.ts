@@ -146,6 +146,22 @@ test("signing out and deleting really do", async () => {
   for (const table of ["people", "sessions", "pictures"]) assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n, 0);
 });
 
+test("a stored photo is deleted only if it's still the one that was looked at, and there is a limit", async () => {
+  const env = server();
+  const phone = browser(env);
+  await phone.send("POST", "/create", (await newAccount()).form);
+  const name = (n: number) => `/pictures/${n.toString(16).padStart(32, "0")}`;
+  await phone.send("PUT", name(0), "QUFB");
+  await phone.send("PUT", name(0), "QkJC");
+  await phone.send("DELETE", `${name(0)}?version=1`);
+  assert.equal((await phone.send("GET", name(0))).status, 200);
+  await phone.send("DELETE", `${name(0)}?version=2`);
+  assert.equal((await phone.send("GET", name(0))).status, 404);
+  for (let i = 0; i < 100; i++) assert.equal((await phone.send("PUT", name(i), "QUFB")).status, 200);
+  assert.equal((await phone.send("PUT", name(100), "QUFB")).status, 413);
+  assert.equal((await phone.send("PUT", name(5), "QkJC")).status, 200);
+});
+
 test("the cookie can't be read by scripts or sent from other sites, and other sites are refused", async () => {
   const env = server();
   const phone = browser(env);

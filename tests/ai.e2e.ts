@@ -479,3 +479,32 @@ test("when the free translator is used up, it says so and points to AI", async (
   await app.page.locator("#main").getByRole("link", { name: "AI settings" }).click();
   await app.page.getByText("You already have free translation").waitFor();
 });
+
+test("pictures can be turned off, which clears library photos, and back on", async () => {
+  const { asked } = await fakePhotos(app.page);
+  const notebook = new Notebook();
+  notebook.record("bank", card("銀行"));
+  await begin(notebook);
+  await app.page.locator("#saved").getByText("銀行").click();
+  await picture().waitFor();
+  const kept = () => app.page.evaluate(() => new Promise<number>((done) => {
+    const request = indexedDB.open("chinese-notebook-pictures", 1);
+    request.onsuccess = () => { const count = request.result.transaction("pictures").objectStore("pictures").count(); count.onsuccess = () => done(count.result); };
+  }));
+  assert.equal(await kept(), 1);
+  await app.page.goto(`${app.url}#settings`);
+  await app.page.getByLabel("Show pictures").uncheck();
+  await wait(async () => (await kept()) === 0);
+  await app.page.goto(`${app.url}#notebook`);
+  await app.page.locator(".entries").waitFor();
+  assert.equal(await app.page.locator("#main img").count(), 0);
+  await app.page.locator(".entries a").click();
+  await app.page.locator(".word-page").waitFor();
+  assert.equal(await app.page.locator(".picture").count(), 0);
+  await app.page.goto(`${app.url}#settings`);
+  await app.page.getByLabel("Show pictures").check();
+  await app.page.goto(`${app.url}#word=${encodeURIComponent(card("銀行").id)}`);
+  await picture().waitFor();
+  await wait(async () => (await kept()) === 1);
+  assert.equal(asked.length, 1);
+});

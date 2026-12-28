@@ -51,6 +51,7 @@ Optional. Without one, the app works as before and keeps words on the device.
 - **A forgotten password can't be reset by anyone.** The recovery code, shown once, is the only other way in.
 - **Each person has their own AI key**, or none. People without one use the free translation.
 - **Syncing** (`app/account.ts`): changes are sent after two seconds, and fetched when the app is opened or returned to. Two devices are merged, never overwritten: later choices win, and removed words stay removed.
+- **Pictures barely use the account's space.** Library photos are kept as a link, and each device fetches its own copy. Only a person's own photos are stored, up to 100 each, and they can turn that off. Pictures can also be turned off altogether.
 - **Signing out clears the device.** It warns first if something hasn't been saved.
 - **Guessing** is stopped after 10 tries in 15 minutes from one address.
 - **To set up:** nothing. Cloudflare makes the database, named `DB` in `wrangler.jsonc`, on the first deployment, and the tables make themselves. Add a secret named `INVITE_CODE` to let in only people who know it.

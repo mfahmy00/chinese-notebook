@@ -10,7 +10,8 @@ import { accountView, onAccountPage } from "./account-page.ts";
 import { aiSettings, forgetAi } from "./ai.ts";
 import { characters, type Child, h, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
-import { allPictures, forgetPictures, loadPictures, pictureFor, pictureImage, picturePanel, restorePictures, setPicture } from "./pictures.ts";
+import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPictures, pictureImage, pictureOf, picturePanel, restorePictures, setPicture } from "./pictures.ts";
+import { forgetPrefs, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
 import { canTranslate, exampleSentences, type Host, translate, translation } from "./suggest.ts";
@@ -108,6 +109,7 @@ async function clearDevice(): Promise<void> {
   notebook = new Notebook();
   saveNotebook(notebook);
   forgetAi();
+  forgetPrefs();
   await forgetPictures().catch(() => {});
   showSaved();
 }
@@ -303,7 +305,7 @@ function wordView(word: SavedWord): Child[] {
   const { card } = word;
   const related = notebook.related(card.id);
   const remove = () => {
-    const picture = pictureFor(card.id);
+    const picture = pictureOf(word);
     void setPicture(card.id, undefined).catch(() => {});
     notebook.remove(card.id);
     save();
@@ -325,13 +327,11 @@ function wordView(word: SavedWord): Child[] {
       word.note && h("p", { class: "quiet" }, word.note),
       word.literal && h("p", { class: "literal" }, `Word for word: ${word.literal}`),
       picturePanel({
-        id: card.id,
+        word,
         alt: card.english[0] ?? "",
         query: () => word.picture ?? (isSorting(card.id) ? null : NO_PICTURE.some((p) => word.partsOfSpeech[0] === p) ? "" : firstMeaning(card)),
-        automatic: !word.noPicture,
-        changed: (removed) => {
-          if (removed === Boolean(word.noPicture)) return showSaved();
-          notebook.categorize(card.id, { noPicture: removed });
+        choose: (photo) => {
+          notebook.setPhoto(card.id, photo);
           save();
         },
       }),
@@ -365,7 +365,7 @@ const wordItem = (word: SavedWord) =>
     h("span", { class: "meaning" }, word.card.english[0] ?? "")));
 
 async function download(): Promise<void> {
-  const given = await giveFile(`chinese-notebook-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...JSON.parse(notebook.save()), pictures: allPictures() }));
+  const given = await giveFile(`chinese-notebook-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...JSON.parse(notebook.save()), pictures: ownPictures(notebook) }));
   if (!given) notify("The backup couldn't be saved from here. Update iOS, then try again.");
 }
 
@@ -385,7 +385,7 @@ async function restore(event: Event): Promise<void> {
     const before = notebook.words().length;
     const backup = await file.text();
     notebook.merge(Notebook.load(backup));
-    await restorePictures(JSON.parse(backup).pictures, (id) => Boolean(notebook.get(id))).catch(() => notify("The words were restored, but some pictures didn't fit."));
+    await restorePictures(JSON.parse(backup).pictures, notebook).catch(() => notify("The words were restored, but some pictures didn't fit."));
     save();
     showMain();
     notify(`Backup restored. Words added: ${notebook.words().length - before}.`);
@@ -413,6 +413,7 @@ function showSaved(): void {
     h("p", { class: "play" }, h("a", { href: "#notebook" }, words.length > RECENT ? `See all ${words.length} words by category` : "Browse by category")),
     h("div", { class: "keep" },
       ai,
+      h("a", { href: "#settings" }, "Picture settings"),
       installHelp(),
       account()
         ? h("p", {}, "Your words are saved in your account, ", h("a", { href: "#account" }, account()!.name), ".")
@@ -430,13 +431,13 @@ function showMain(): void {
     input.value = "";
     search();
   }
-  const quiz = onQuizPage() ? quizView({ notebook: () => notebook, save, redraw: showMain, picture: (card) => pictureImage(card.id, "") }) : null;
+  const quiz = onQuizPage() ? quizView({ notebook: () => notebook, save, redraw: showMain, picture: (word) => pictureImage(word, "") }) : null;
   const browsing = onNotebookPage();
   const settings = onSettingsPage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? (browsing ? notebookView(notebook, showMain) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
-    words: notebook.words().length, aiKey: Boolean(aiSettings()), pictureIds: () => Object.keys(allPictures()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
+  main.replaceChildren(...(quiz ?? (browsing ? notebookView(notebook, showMain) : settings ? settingsView(() => { showSaved(); changed(); sort(); if (!prefs().pictures) void forgetLibraryPhotos(notebook).catch(() => {}); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+    words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
   document.body.classList.toggle("busy", Boolean(quiz || word || settings || lesson !== null || signing || input.value.trim()));
@@ -499,7 +500,10 @@ addEventListener("hashchange", () => {
 });
 onChangedElsewhere(() => { notebook = openNotebook().notebook; showSaved(); showMain(); });
 
-const picturesReady = Promise.race([loadPictures().catch(() => {}), new Promise((done) => setTimeout(done, 1500))]);
+const picturesReady = Promise.race([
+  loadPictures().then(async () => { if (await adoptPictures(notebook)) save(); }).catch(() => {}),
+  new Promise((done) => setTimeout(done, 1500)),
+]);
 if (onNotebookPage()) cameFrom = location.hash;
 showSaved();
 // Pictures come first, so a word opened directly doesn't go looking for one it already has.
@@ -514,6 +518,7 @@ document.addEventListener("account", () => {
   link.classList.toggle("initial", Boolean(mine));
   showSaved();
 });
+document.addEventListener("photos-full", () => notify("Your account has no room for more of your own photos. New ones stay on this device."));
 void picturesReady.then(() => startAccounts({
   notebook: () => notebook,
   received: () => {

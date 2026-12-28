@@ -249,3 +249,27 @@ test("choosing no topic on one device isn't undone by AI on the other", () => {
   laptop.applySorting([sorting("銀行", "work & money")]);
   assert.deepEqual(agree(phone, laptop).get(card("銀行").id)!.topics, []);
 });
+
+test("two devices agree on a word's picture: the latest choice, or none", () => {
+  const bank = card("銀行").id;
+  const at = (n: number) => day(n).toISOString();
+  const [phone, laptop] = twoDevices();
+  phone.setPhoto(bank, { at: at(2), link: "a" }, day(2));
+  laptop.setPhoto(bank, { at: at(3), own: true }, day(3));
+  assert.deepEqual(agree(phone, laptop).get(bank)!.photo, { at: at(3), own: true });
+  phone.setPhoto(bank, null, day(4));
+  const none = agree(phone, laptop).get(bank)!;
+  assert.deepEqual([none.photo, none.noPicture], [undefined, true]);
+  laptop.setPhoto(bank, null, day(4));
+  laptop.setPhoto(bank, { at: at(5), link: "b" }, day(5));
+  assert.equal(agree(phone, laptop).get(bank)!.photo!.link, "b");
+});
+
+test("a picture found by itself doesn't outrank a topic chosen on another device", () => {
+  const bank = card("銀行").id;
+  const [phone, laptop] = twoDevices();
+  phone.categorize(bank, { topics: ["places"] }, day(2));
+  laptop.setPhoto(bank, { at: day(3).toISOString(), link: "a" }, day(3));
+  const both = agree(phone, laptop).get(bank)!;
+  assert.deepEqual([both.topics, both.photo!.link], [["places"], "a"]);
+});

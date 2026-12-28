@@ -2,6 +2,7 @@ import { AiProblem, aiSettings, type Model, MODELS, saveAiSettings, testSettings
 import { account } from "./account.ts";
 import { googleReady } from "./google.ts";
 import { type Child, h } from "./parts.ts";
+import { prefs, type Prefs, setPrefs } from "./prefs.ts";
 
 const PAGE = "#settings";
 export const onSettingsPage = () => location.hash === PAGE;
@@ -56,5 +57,16 @@ export function settingsView(changed: () => void): Child[] {
       h("div", { class: "play" }, h("button", { type: "submit", class: "action" }, current ? "Save" : "Turn on AI"))),
     message,
     current && h("button", { type: "button", class: "remove", click: () => { saveAiSettings(null); key.value = ""; say("AI is off, and the key is gone from this device.", true); changed(); } }, "Turn off AI and remove the key"),
-    h("small", {}, account() ? "The key is kept in your account, encrypted so only you can use it, and is left out of backups. " : "The key stays on this device and is left out of backups. ", "What you translate, and the words being sorted, are sent to Anthropic, which keeps requests for 30 days.", googleReady() ? " Without AI, what you translate is sent to Google." : ""))];
+    h("small", {}, account() ? "The key is kept in your account, encrypted so only you can use it, and is left out of backups. " : "The key stays on this device and is left out of backups. ", "What you translate, and the words being sorted, are sent to Anthropic, which keeps requests for 30 days.", googleReady() ? " Without AI, what you translate is sent to Google." : "")),
+    pictureSettings(changed)];
+}
+
+function pictureSettings(changed: () => void): HTMLElement {
+  const choice = (name: keyof Pick<Prefs, "pictures" | "ownPhotos">, title: string, about: string) => {
+    const box = h("input", { type: "checkbox", checked: prefs()[name], change: () => { setPrefs({ [name]: (box as HTMLInputElement).checked }); changed(); } });
+    return h("label", { class: "choice" }, box, h("span", {}, h("strong", {}, title), h("small", {}, about)));
+  };
+  return h("article", { class: "word-page settings", id: "pictures" }, h("h1", {}, "Pictures"),
+    choice("pictures", "Show pictures", "Turn this off to use less space and data. Library photos are cleared from this device, and come back if you turn it on again."),
+    account() && choice("ownPhotos", "Save my own photos in my account", "So they show on all your devices. Turn this off and they stay only on the device where you added them. Photos from the library take almost no space either way."));
 }

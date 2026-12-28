@@ -44,7 +44,7 @@ function entry(word: SavedWord): HTMLElement {
       h("span", { class: "sound" }, h("span", {}, card.pinyin), h("span", { class: "han" }, card.bopomofo),
         card.simplified !== card.traditional && h("span", { class: "han", lang: "zh-Hans" }, `简 ${card.simplified}`)),
       h("span", { class: "gist" }, card.english.slice(0, 2).join("; ")),
-      h("span", { class: "tags" }, [...(word.topics.length ? word.topics : ["no topic yet"]), ...word.partsOfSpeech, times > 1 && `${times} look-ups`].filter(Boolean).join(" · "))), pictureImage(card.id, "")));
+      h("span", { class: "tags" }, [...(word.topics.length ? word.topics : ["no topic yet"]), ...word.partsOfSpeech, times > 1 && `${times} look-ups`].filter(Boolean).join(" · "))), pictureImage(word, "")));
 }
 
 /** Grammar points from the saved phrases. Each opens its lesson. */

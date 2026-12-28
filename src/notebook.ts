@@ -13,6 +13,12 @@ export type Topic = (typeof TOPICS)[number];
 /** One word of a phrase. There is no id when the dictionary couldn't confirm it. */
 export type Part = { text: string; pinyin: string; bopomofo: string; id: string | null; meaning: string };
 
+/**
+ * Which picture a word has. A library photo is only pointed to, since any device can fetch it again. For the person's own photo
+ * this just says there is one; the photo itself is kept apart.
+ */
+export type Photo = { at: string; own?: boolean; link?: string; source?: string; author?: string; license?: string };
+
 /** Something in a phrase worth a lesson, such as "想 + verb". */
 export type GrammarPoint = { point: string; brief: string };
 
@@ -42,6 +48,7 @@ export type SavedWord = {
   grammar?: GrammarPoint[];
   /** What a picture of it should show. Empty when no picture would help, as for 的. */
   picture?: string;
+  photo?: Photo;
   /** You removed the picture and don't want another found. */
   noPicture?: boolean;
   partsOfSpeech: PartOfSpeech[];
@@ -111,6 +118,16 @@ export class Notebook {
     if (change.noPicture !== undefined) word.noPicture = change.noPicture;
     word.changed = at.toISOString();
     return word;
+  }
+
+  /** Chooses a word's picture, or with null, that it should have none. */
+  setPhoto(id: string, photo: Photo | null, at: Date = new Date()): void {
+    const word = this.#words.get(id);
+    if (!word) return;
+    // Only your own choices count as a change. A picture found by itself must not outrank a topic you chose elsewhere.
+    if (Boolean(word.noPicture) !== !photo) this.categorize(id, { noPicture: !photo }, at);
+    if (photo) word.photo = photo;
+    else delete word.photo;
   }
 
   /** Saves something the AI suggested, already sorted. */
@@ -236,6 +253,8 @@ export class Notebook {
       if (theirs.literal) mine.literal ??= theirs.literal;
       if (theirs.grammar) mine.grammar ??= theirs.grammar;
       if (theirs.picture !== undefined) mine.picture ??= theirs.picture;
+      if (theirs.photo && theirs.photo.at > (mine.photo?.at ?? "")) mine.photo = { ...theirs.photo };
+      if (mine.noPicture) delete mine.photo;
       if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };
     }
     for (const [id, at] of other.#removed) if (at > (this.#removed.get(id) ?? "")) this.#removed.set(id, at);
@@ -249,6 +268,10 @@ export class Notebook {
     if (!this.#words.delete(id)) return false;
     this.#removed.set(id, at.toISOString());
     return true;
+  }
+
+  wasRemoved(id: string): boolean {
+    return this.#removed.has(id) && !this.#words.has(id);
   }
 
   /** Undoes a removal, on every device. */

@@ -228,27 +228,105 @@ test("when a session ends, this device's words can't end up in someone else's ac
   await saved(phone);
 });
 
-test("pictures travel too, locked, and a removed one goes everywhere", async () => {
+/** A real picture, drawn by the browser. */
+const jpeg = async (page: Page) => Buffer.from(await page.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 40; return c.toDataURL("image/jpeg").split(",")[1]; }), "base64");
+const bankPage = () => `${url}#word=${encodeURIComponent(card("銀行").id)}`;
+const image = (page: Page) => page.locator(".word-page .picture > img");
+const stored = () => db.raw.prepare("SELECT version FROM pictures").all().length;
+/** The photo library, with one photo in it. */
+async function library(page: Page) {
+  const body = await jpeg(page);
+  const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+  await page.route("https://*.wikimedia.org/**", (route) => {
+    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 200, headers });
+    if (!route.request().url().includes("api.php")) return route.fulfill({ headers, contentType: "image/jpeg", body });
+    return route.fulfill({ headers, json: { query: { pages: [{ title: "File:Bank.jpg", imageinfo: [{ thumburl: "https://thumb.wikimedia.org/bank.jpg", mime: "image/jpeg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Bank.jpg", extmetadata: { Artist: { value: "Ana" } } }] }] } } });
+  });
+}
+const addOwnPhoto = async (page: Page) => {
+  await page.goto(bankPage());
+  await page.locator(".picture input[type=file]").setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: await jpeg(page) });
+  await image(page).waitFor();
+};
+
+test("your own photo travels, locked, and removing it frees the space everywhere", async () => {
   const phone = await device([["銀行"]]);
   await create(phone);
-  const photo = Buffer.from(await phone.evaluate(() => { const c = document.createElement("canvas"); c.width = c.height = 40; return c.toDataURL("image/jpeg").split(",")[1]; }), "base64");
-  const page = `${url}#word=${encodeURIComponent(card("銀行").id)}`;
-  await phone.goto(page);
-  await phone.locator(".picture input[type=file]").setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: photo });
-  await phone.locator(".word-page .picture > img").waitFor();
-  await until(async () => db.raw.prepare("SELECT * FROM pictures").all().length === 1, "the picture to arrive");
+  await addOwnPhoto(phone);
+  await until(async () => stored() === 1, "the photo to arrive");
   assert.equal(JSON.stringify(db.raw.prepare("SELECT * FROM pictures").all()).includes("yin2"), false);
   const laptop = await device();
   await signIn(laptop);
   await saved(laptop);
-  await laptop.goto(page);
-  await laptop.locator(".word-page .picture > img").waitFor();
+  await laptop.goto(bankPage());
+  await image(laptop).waitFor();
   await laptop.getByRole("button", { name: "Remove picture" }).click();
-  await until(async () => (db.raw.prepare("SELECT version FROM pictures").get() as { version: number }).version === 2, "the removal to arrive");
+  await until(async () => stored() === 0, "the space to be freed");
   await comeBack(phone);
-  await phone.waitForTimeout(500);
+  await until(async () => !(await phone.evaluate(() => localStorage.getItem("chinese-notebook")))!.includes('"own":true'), "the phone to hear of it");
   await phone.reload();
   await phone.getByRole("button", { name: "Add a picture" }).waitFor();
+});
+
+test("a library photo shows on every device but takes no space in the account", async () => {
+  const phone = await device([["銀行"]]);
+  await library(phone);
+  await create(phone);
+  await phone.goto(bankPage());
+  await image(phone).waitFor();
+  await until(async () => (db.raw.prepare("SELECT version FROM people").get() as { version: number }).version >= 2, "the choice to be saved");
+  const laptop = await device();
+  await library(laptop);
+  await signIn(laptop);
+  await saved(laptop);
+  await laptop.goto(bankPage());
+  await laptop.getByText("Photo: Ana").waitFor();
+  await image(laptop).waitFor();
+  assert.equal(stored(), 0);
+});
+
+test("own photos can be kept out of the account, and put back in", async () => {
+  const phone = await device([["銀行"]]);
+  await create(phone);
+  await addOwnPhoto(phone);
+  await until(async () => stored() === 1, "the photo to arrive");
+  await phone.goto(`${url}#settings`);
+  await phone.getByLabel("Save my own photos in my account").uncheck();
+  await until(async () => stored() === 0, "the space to be freed");
+  await phone.goto(bankPage());
+  await image(phone).waitFor();
+  const laptop = await device();
+  await signIn(laptop);
+  await saved(laptop);
+  await laptop.goto(bankPage());
+  await laptop.getByText("Your own photo is on the device where you added it.").waitFor();
+  await laptop.goto(`${url}#settings`);
+  assert.equal(await laptop.getByLabel("Save my own photos in my account").isChecked(), false);
+  await phone.goto(`${url}#settings`);
+  await phone.getByLabel("Save my own photos in my account").check();
+  await until(async () => stored() === 1, "the photo to go back");
+});
+
+test("pictures stored by the previous version are kept, and library copies stop taking space", async () => {
+  const phone = await device([["銀行"], ["吃"]]);
+  const data = `data:image/jpeg;base64,${(await jpeg(phone)).toString("base64")}`;
+  await phone.evaluate(([bank, eat, data]) => new Promise<void>((done) => {
+    const request = indexedDB.open("chinese-notebook-pictures", 1);
+    request.onsuccess = () => {
+      const work = request.result.transaction("pictures", "readwrite");
+      work.objectStore("pictures").put({ data, at: "2026-01-01T00:00:00.000Z", author: "Ana", link: "https://commons.wikimedia.org/wiki/File:Bank.jpg" }, bank);
+      work.objectStore("pictures").put({ data, at: "2026-01-01T00:00:00.000Z" }, eat);
+      work.oncomplete = () => done();
+    };
+  }), [card("銀行").id, card("吃").id, data]);
+  await phone.reload();
+  await create(phone);
+  await until(async () => stored() === 1, "only the person's own photo to be stored");
+  await phone.goto(bankPage());
+  await image(phone).waitFor();
+  await phone.getByText("Photo: Ana").waitFor();
+  await phone.goto(`${url}#word=${encodeURIComponent(card("吃").id)}`);
+  await image(phone).waitFor();
 });
 
 test("weak passwords, taken names and wrong invites are explained; an account can be deleted", async () => {

@@ -5,7 +5,7 @@ import { characters, type Child, h, playButtons, wordLink } from "./parts.ts";
 export const QUIZ_SIZE = 10;
 const PAGE = "#review";
 
-type Host = { notebook: () => Notebook; save: () => void; redraw: () => void; picture: (card: SavedWord["card"]) => HTMLElement | null };
+type Host = { notebook: () => Notebook; save: () => void; redraw: () => void; picture: (word: SavedWord) => HTMLElement | null };
 
 type Quiz = {
   /** Words still to answer. A forgotten word goes to the back and is asked again. */
@@ -92,7 +92,7 @@ export function quizView(host: Host): Child[] {
   };
 
   // A picture is a clue to the word, so a reading question holds it back until the answer.
-  const picture = host.picture(card);
+  const picture = host.picture(word);
   const top = h("div", { class: "quiz-top" },
     h("span", { class: "quiet" }, `${current.queue.length} to go`), h("a", { href: "#" }, "Stop here"));
   const meanings = h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));

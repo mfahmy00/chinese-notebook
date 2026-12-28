@@ -106,6 +106,7 @@ h1.point { margin: 0; }
 .action.danger { background: var(--red); color: var(--page); }
 .code { font: 600 1.35rem/1.6 ui-monospace, Menlo, Consolas, monospace; padding: .75rem 1rem; margin: 1rem 0; border: 2px solid var(--blue); border-radius: 4px; background: var(--page); overflow-wrap: anywhere; }
 
+.settings + .settings { margin-top: 1rem; }
 .settings form { display: grid; gap: .5rem; margin-top: 1.25rem; }
 .settings h1 { margin-top: 0; }
 .settings input[type=password] { font-size: 1.1rem; padding: .6rem .75rem; background: var(--page); border: 2px solid var(--grid); border-radius: 4px; width: 100%; }

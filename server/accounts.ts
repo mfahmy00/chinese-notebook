@@ -17,7 +17,8 @@ const SESSION_DAYS = 90;
 const COOKIE = "__Host-session";
 const LARGEST_NOTEBOOK = 1_900_000;
 const LARGEST_PICTURE = 400_000;
-const MOST_PICTURES = 1000;
+/** Only people's own photos are stored, so this is plenty, and it stops one person filling the database. */
+const MOST_PICTURES = 100;
 
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, proof TEXT NOT NULL, wrapped TEXT NOT NULL, recovery_proof TEXT NOT NULL, recovery_wrapped TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, data TEXT, created INTEGER NOT NULL)",
@@ -214,6 +215,11 @@ async function handle(request: Request, env: AccountsEnv, path: string): Promise
       .bind(person.id, picture, data, MOST_PICTURES).first<{ version: number }>();
     if (!row) throw new Refusal(413, "size");
     return reply(200, row);
+  }
+  if (picture && request.method === "DELETE") {
+    // Only the version the app looked at. If another device has just replaced it, the new one stays.
+    await db.prepare("DELETE FROM pictures WHERE person = ?1 AND name = ?2 AND version = ?3").bind(person.id, picture, Number(url.searchParams.get("version"))).run();
+    return reply(200, {});
   }
   throw new Refusal(404, "input");
 }

@@ -7,7 +7,7 @@ const PAGE = "#account";
 export const onAccountPage = () => location.hash === PAGE;
 
 /** What is already on this device, before signing in. */
-type Local = { words: number; aiKey: boolean; pictureIds: () => string[]; clear: () => Promise<void>; redraw: () => void };
+type Local = { words: number; aiKey: boolean; clear: () => Promise<void>; redraw: () => void };
 
 let view: "in" | "new" | "forgot" = "in";
 /** Shown once after it is made, until the person says it is written down. */
@@ -86,15 +86,13 @@ function codeView(redraw: () => void): Child[] {
 /** Words found on this device: into the account, or gone. Never silently either way, since the device may be someone else's. */
 function localChoice(local: Local): { box: Child; settle: Settle } {
   const things = [local.words && `${local.words} saved ${local.words === 1 ? "word" : "words"}`, local.aiKey && "an AI key"].filter(Boolean).join(" and ");
-  if (!things) return { box: null, settle: async () => [] };
+  if (!things) return { box: null, settle: async () => {} };
   const check = h("input", { type: "checkbox", checked: true }) as HTMLInputElement;
   return {
     box: h("label", { class: "choice" }, check, h("span", {}, `Add what's on this device to the account: ${things}`,
       h("small", {}, "Untick this if they belong to someone else. They will be removed from this device, so save a backup first."))),
     settle: async () => {
-      if (check.checked) return local.pictureIds();
-      await local.clear();
-      return [];
+      if (!check.checked) await local.clear();
     },
   };
 }
@@ -119,7 +117,7 @@ function signedOutView(local: Local): Child[] {
       form([nameField(name), field({ id: "password", label: "Password", autocomplete: "current-password" }), expired ? null : choice.box], "Sign in", async (value) => {
         const same = cleanName(value("username")) === name;
         onlyFor(value("username"));
-        await signIn(value("username"), value("password"), same ? async () => [] : choice.settle);
+        await signIn(value("username"), value("password"), same ? async () => {} : choice.settle);
         done("You're signed in.");
       }),
       h("div", { class: "row" }, !expired && go("new", "Create an account"), go("forgot", "I forgot my password"),

@@ -2,17 +2,19 @@
 import { Notebook } from "../src/notebook.ts";
 import { cleanName, hiddenName, newRecoveryCode, newSecret, type Opener, openerFromPassword, openerFromRecovery, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
 import { aiRecord, type AiRecord, takeAiRecord } from "./ai.ts";
-import { type Picture, pictureFor, setPicture, onPictureChange } from "./pictures.ts";
+import { type Picture, pictureOf, setPicture } from "./pictures.ts";
+import { type Prefs, prefs, takePrefs } from "./prefs.ts";
 
 export type Status = "saved" | "saving" | "offline" | "expired" | "full";
 type Account = { name: string; version: number; dirty: boolean };
-type Content = { notebook: unknown; ai: AiRecord | null };
+type Content = { notebook: unknown; ai: AiRecord | null; prefs?: Prefs };
 type PictureContent = { id: string; at: string; picture: Picture | null };
+/** What is known about each photo in the account, by its hidden name. */
+type Seen = Record<string, { version: number; id: string; at: string }>;
 type Host = { notebook: () => Notebook; received: () => void };
 
 const ACCOUNT = "chinese-notebook-account";
-const PICTURES_SEEN = "chinese-notebook-pictures-seen";
-const PICTURES_CHANGED = "chinese-notebook-pictures-changed";
+const PICTURES_SEEN = "chinese-notebook-photos-seen";
 
 /** A problem named by the server, turned into words by the page. */
 export class AccountProblem extends Error {}
@@ -98,7 +100,7 @@ export function sync(): Promise<void> {
   return running;
 }
 
-const contentNow = (): Content => ({ notebook: JSON.parse(host.notebook().save()), ai: aiRecord() });
+const contentNow = (): Content => ({ notebook: JSON.parse(host.notebook().save()), ai: aiRecord(), prefs: prefs() });
 
 async function pass(): Promise<void> {
   const key = await openVault();
@@ -126,8 +128,9 @@ async function syncNotebook(key: CryptoKey): Promise<void> {
       const copy = Notebook.load(JSON.stringify(theirs.notebook));
       host.notebook().merge(copy);
       takeAiRecord(theirs.ai);
+      takePrefs(theirs.prefs);
       host.received();
-      send = host.notebook().fingerprint() !== copy.fingerprint() || JSON.stringify(aiRecord()) !== JSON.stringify(theirs.ai);
+      send = host.notebook().fingerprint() !== copy.fingerprint() || JSON.stringify([aiRecord(), prefs()]) !== JSON.stringify([theirs.ai, theirs.prefs]);
     }
     const before = changes;
     if (!send) {
@@ -145,47 +148,75 @@ async function syncNotebook(key: CryptoKey): Promise<void> {
   }
 }
 
+/** Only the person's own photos are kept in the account, and only if they want that. The notebook already says which library photos to fetch. */
 async function syncPictures(key: CryptoKey): Promise<void> {
-  const seen = read<Record<string, number>>(PICTURES_SEEN, {});
-  const waiting = read<Record<string, string>>(PICTURES_CHANGED, {});
+  const notebook = host.notebook();
+  const wanted = prefs().ownPhotos;
+  const seen = read<Seen>(PICTURES_SEEN, {});
+  const note = (name: string, entry?: Seen[string]) => {
+    if (entry) seen[name] = entry;
+    else delete seen[name];
+    write(PICTURES_SEEN, seen);
+  };
   const { pictures } = await call<{ pictures: { name: string; version: number }[] }>("GET", "/pictures");
+  const there = new Set<string>();
   for (const { name, version } of pictures) {
-    if (seen[name] === version) continue;
-    const { data } = await call<{ data: string }>("GET", `/pictures/${name}`);
-    const theirs = await unseal<PictureContent>(key, data, `picture/${name}`);
-    const mineAt = waiting[theirs.id] ?? pictureFor(theirs.id)?.at ?? "";
-    if (theirs.at > mineAt) {
-      await setPicture(theirs.id, theirs.picture ?? undefined, false);
-      delete waiting[theirs.id];
+    let known = seen[name];
+    let content: PictureContent | null = null;
+    if (known?.version !== version) {
+      content = await unseal<PictureContent>(key, (await call<{ data: string }>("GET", `/pictures/${name}`)).data, `picture/${name}`);
+      known = { version, id: content.id, at: content.at };
+      note(name, known);
+    }
+    const word = notebook.get(known.id);
+    const current = word?.photo?.own && word.photo.at === known.at;
+    // Deleted only on certain knowledge that nothing uses it. A photo this device hasn't heard about yet is left alone.
+    const useless = notebook.wasRemoved(known.id) || Boolean(word && (word.noPicture || (word.photo && !current && word.photo.at >= known.at))) || (!wanted && Boolean(current));
+    if (useless) {
+      await call("DELETE", `/pictures/${name}?version=${version}`);
+      note(name);
+      continue;
+    }
+    there.add(name);
+    if (current && !pictureOf(word!)) {
+      content ??= await unseal<PictureContent>(key, (await call<{ data: string }>("GET", `/pictures/${name}`)).data, `picture/${name}`);
+      if (content.picture) await setPicture(known.id, { data: content.picture.data, at: known.at });
       host.received();
     }
-    seen[name] = version;
-    write(PICTURES_SEEN, seen);
   }
-  for (const [id, at] of Object.entries(waiting)) {
+  if (!wanted) return;
+  for (const word of notebook.words()) {
+    const picture = word.photo?.own && pictureOf(word);
+    if (!picture) continue;
+    const { id } = word.card;
+    const { at } = word.photo!;
     const name = await hiddenName(key, id);
-    const content: PictureContent = { id, at, picture: pictureFor(id) ?? null };
-    const { version } = await call<{ version: number }>("PUT", `/pictures/${name}`, await seal(key, content, `picture/${name}`));
-    seen[name] = version;
-    write(PICTURES_SEEN, seen);
-    const now = read<Record<string, string>>(PICTURES_CHANGED, {});
-    if (now[id] === at) delete now[id];
-    write(PICTURES_CHANGED, now);
+    if (there.has(name) && seen[name]?.at === at) continue;
+    try {
+      const { version } = await call<{ version: number }>("PUT", `/pictures/${name}`, await seal(key, { id, at, picture } satisfies PictureContent, `picture/${name}`));
+      note(name, { version, id, at });
+    } catch (error) {
+      if (!(error instanceof AccountProblem && error.message === "size")) throw error;
+      // The words are safe either way. The photo simply stays on this device.
+      if (!toldFull) document.dispatchEvent(new Event("photos-full"));
+      toldFull = true;
+      return;
+    }
   }
 }
+let toldFull = false;
 
 // ------------------------------------------------------------------ Signing in and out
 
-/** Decides what happens to what is on this device, and returns the pictures to send. Called only once the server has said yes. */
-export type Settle = () => Promise<string[]>;
+/** Decides what happens to what is on this device. Called only once the server has said yes. */
+export type Settle = () => Promise<void>;
 
 async function begin(name: string, secret: Uint8Array<ArrayBuffer>, settle: Settle): Promise<void> {
-  const pictureIds = await settle();
+  await settle();
   vault = await vaultFrom(secret);
   await keyStore((s) => s.put(vault, "vault"));
   write(ACCOUNT, { name, version: 0, dirty: true } satisfies Account);
   write(PICTURES_SEEN, {});
-  write(PICTURES_CHANGED, Object.fromEntries(pictureIds.map((id) => [id, pictureFor(id)!.at ?? new Date(0).toISOString()])));
   status = "saved";
   document.dispatchEvent(new Event("account"));
   await sync();
@@ -242,7 +273,7 @@ export async function changePassword(current: string, next: string): Promise<str
 
 async function forget(): Promise<void> {
   clearTimeout(timer);
-  for (const key of [ACCOUNT, PICTURES_SEEN, PICTURES_CHANGED]) localStorage.removeItem(key);
+  for (const key of [ACCOUNT, PICTURES_SEEN]) localStorage.removeItem(key);
   vault = null;
   await keyStore((s) => s.delete("vault")).catch(() => {});
   status = "saved";
@@ -267,11 +298,6 @@ export async function deleteAccount(password: string): Promise<void> {
 /** Asks whether this site has accounts, then keeps this device up to date from here on. */
 export async function startAccounts(given: Host): Promise<void> {
   host = given;
-  onPictureChange((id, at) => {
-    if (!account()) return;
-    write(PICTURES_CHANGED, { ...read<Record<string, string>>(PICTURES_CHANGED, {}), [id]: at });
-    changed();
-  });
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void sync(); });
   addEventListener("online", () => void sync());
   try {
