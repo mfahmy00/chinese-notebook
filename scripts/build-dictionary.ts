@@ -11,3 +11,4 @@ const lines = prepareEntries().map((e) =>
 mkdirSync(at("public"), { recursive: true });
 writeFileSync(at("public/dictionary.txt"), lines.join("\n"));
 copyFileSync(at("data/hsk.json"), at("public/hsk.json"));
+copyFileSync(at("data/examples.tsv"), at("public/examples.tsv"));

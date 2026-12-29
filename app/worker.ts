@@ -6,6 +6,9 @@ import { checkLesson, checkSentences, checkTranslation, plainPhrase, type Sugges
 export type Answer = { id: number; query: string; result: LookupResult; pieces: string[] };
 export type FromWorker = { type: "ready" } | { type: "failed" } | ({ type: "answer" } & Answer) | { type: "done"; id: number; result: unknown };
 
+/** A sentence people wrote, from the Tatoeba collection. `source` is its number there. */
+export type Example = { card: Card; source: string };
+
 /** Jobs that need the dictionary, and what each gives back. Null means the AI's reply didn't hold up. */
 export type Jobs = {
   translation: { input: { reply: string }; result: Suggestion[] | null };
@@ -13,6 +16,7 @@ export type Jobs = {
   lesson: { input: { reply: string; point: string }; result: Lesson | null };
   plain: { input: { chinese: string; english: string }; result: Suggestion[] | null };
   cards: { input: { ids: string[] }; result: Card[] | null };
+  examples: { input: { id: string }; result: Example[] | null };
   decks: { input: Record<string, never>; result: string[][] | null };
   daily: { input: { day: number; level?: number }; result: Card | null };
 };
@@ -38,15 +42,44 @@ async function load(folder: string): Promise<Dictionary | null> {
   }
 }
 
+let folder = "";
+let examples: Promise<Map<string, [chinese: string, english: string, source: string][]>> | null = null;
+
+/** Example sentences are fetched when a word is first shown with them, so the app doesn't wait for them to start. */
+function loadExamples() {
+  return (examples ??= fetch(new URL("examples.tsv", folder)).then(async (response) => {
+    if (!response.ok) throw new Error(`examples.tsv: ${response.status}`);
+    const found = new Map<string, [string, string, string][]>();
+    for (const line of (await response.text()).trim().split("\n")) {
+      const [id, chinese, english, source] = line.split("\t");
+      found.set(id, [...(found.get(id) ?? []), [chinese, english, source]]);
+    }
+    return found;
+  }).catch((error) => {
+    // Tried again for the next word.
+    examples = null;
+    throw error;
+  }));
+}
+
+/** Chinese without pinyin, made into a phrase with it. */
+async function sound(dictionary: Dictionary, chinese: string, english: string): Promise<Suggestion | null> {
+  const { pinyin } = await import("pinyin-pro");
+  return plainPhrase(dictionary, chinese, english, (text) => pinyin(text, { toneType: "num", type: "array" }).map((s) => s.replace(/0$/, "5").replace("ü", "u:")));
+}
+
 async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[keyof Jobs]["result"]> {
   switch (job) {
     case "translation": return checkTranslation(input.reply, dictionary);
     case "sentences": return checkSentences(input.reply, input.word, input.topics, dictionary);
     case "lesson": return checkLesson(input.reply, input.point, dictionary);
     case "plain": {
-      const { pinyin } = await import("pinyin-pro");
-      const made = plainPhrase(dictionary, input.chinese, input.english, (text) => pinyin(text, { toneType: "num", type: "array" }).map((s) => s.replace(/0$/, "5").replace("ü", "u:")));
+      const made = await sound(dictionary, input.chinese, input.english);
       return made && [made];
+    }
+    case "examples": {
+      const made = await Promise.all(((await loadExamples()).get(input.id) ?? []).map(async ([chinese, english, source]) => ({ made: await sound(dictionary, chinese, english), source })));
+      return made.flatMap((m) => (m.made ? [{ card: m.made.card, source: m.source }] : []));
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
     case "decks": return dictionary.decks();
@@ -59,7 +92,8 @@ let loading: Promise<Dictionary | null> = Promise.resolve(null);
 addEventListener("message", async (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   if (message.type === "load") {
-    loading = load(message.folder);
+    folder = message.folder;
+    loading = load(folder);
     return;
   }
   const dictionary = await loading;

@@ -15,9 +15,10 @@ import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPi
 import { forgetPrefs, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
+import { examplesFor } from "./examples.ts";
 import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
 import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
-import { cardsView, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
+import { cardsView, onCards, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
@@ -350,7 +351,7 @@ function wordView(word: SavedWord): Child[] {
   };
   const fact = (name: string, ...value: Child[]) => [h("dt", {}, name), h("dd", {}, ...value)];
   return [
-    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
+    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
     h("article", { class: "word-page" },
       characters(card),
       playButtons(card),
@@ -387,7 +388,7 @@ function wordView(word: SavedWord): Child[] {
           location.hash = "";
           void goDeeper(host, query);
         } }, "Go deeper with AI")),
-      word.parts ? phraseWords(word) : exampleSentences(host, word),
+      word.parts ? phraseWords(word) : exampleSentences(host, word, examplesFor(work, card)),
       related.length > 0 && h("section", {}, h("h2", {}, "Shares a character with"),
         h("ul", { class: "words" }, ...related.slice(0, 12).map((r) => wordItem(r.word)))),
       h("section", {}, h("h2", {}, `Looked up ${word.searches.length === 1 ? "once" : `${word.searches.length} times`}`),
@@ -443,7 +444,7 @@ function showSaved(): void {
   document.querySelector("#due")!.textContent = due ? String(due) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
-    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL).",
+    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL). Example sentences: ", h("a", { href: "https://tatoeba.org" }, "Tatoeba"), " (", h("a", { href: "https://creativecommons.org/licenses/by/2.0/fr/" }, "CC BY 2.0"), "), some changed to Taiwan's characters.",
     h("br", {}), `This version: ${new Date(__BUILT__).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
   const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for in-depth answers and sorting" : "Turn on AI translation and sorting");
   if (!words.length) {
@@ -543,7 +544,7 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId()) cameFrom = onNotebookPage() || onTodayPage() ? location.hash : "";
+  if (!openWordId()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
   showMain();
   scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
@@ -553,7 +554,7 @@ const picturesReady = Promise.race([
   loadPictures().then(async () => { if (await adoptPictures(notebook)) save(); }).catch(() => {}),
   new Promise((done) => setTimeout(done, 1500)),
 ]);
-if (onNotebookPage() || onTodayPage()) cameFrom = location.hash;
+if (onNotebookPage() || onTodayPage() || onCardsPage()) cameFrom = location.hash;
 // Decided before anything loads, so a page opened directly doesn't first flash the opening one.
 document.body.classList.toggle("home", atHome());
 showSaved();

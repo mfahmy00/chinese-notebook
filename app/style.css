@@ -38,11 +38,12 @@ nav a[aria-current] { color: #fff; border-color: #fff; }
 nav .count { color: inherit; }
 nav a[hidden] { display: none; }
 nav .initial { align-self: center; width: 2rem; height: 2rem; padding: 0; display: grid; place-items: center; border: 2px solid #dbe7ff; border-radius: 50%; font-weight: 600; }
-/* Four links and the name share one row on a phone, so the counts give way there. The smallest phones use two rows. */
+/* The name and links always share one line. On a phone the counts give way, and the text shrinks to fit the smallest ones. */
+.name, nav a { white-space: nowrap; flex: none; }
 @media (max-width: 34rem) {
-  .bar { flex-wrap: wrap; gap: 0 .75rem; }
-  .name { font-size: 1.25rem; }
-  nav { gap: .7rem; font-size: .92rem; }
+  .bar { gap: .4rem; }
+  .name { font-size: min(1.25rem, 5.2vw); }
+  nav { gap: min(.7rem, 2.6vw); font-size: min(.92rem, 3.9vw); }
   nav .count { display: none; }
 }
 header label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
@@ -194,6 +195,17 @@ summary { min-height: 1.75rem; }
 .levels progress::-moz-progress-bar { background: var(--blue); }
 .levels small { grid-column: 1 / -1; }
 .face-down { cursor: pointer; }
+/* The answers stay in reach however long the definition is. */
+.flashcard .grades { position: sticky; bottom: 0; margin: 1rem -1.25rem -1.25rem; padding: .75rem 1.25rem max(1rem, env(safe-area-inset-bottom)); background: var(--sheet); border-top: 1px solid var(--line); }
+.flashcard .grades button:not(.main) { background: var(--page); }
+.face-down .grades { border: 0; }
+
+.examples li { display: grid; grid-template-columns: 1fr auto; gap: .1rem .75rem; padding: .75rem 0; border-top: 1px solid var(--line); }
+.examples li > * { grid-column: 1; }
+.examples .han { font-size: 1.35rem; line-height: 1.4; }
+.examples mark { background: none; color: var(--blue); }
+.examples .say { grid-column: 2; grid-row: 1 / span 2; align-self: start; width: 2.75rem; height: 2.75rem; padding: 0; background: transparent; color: var(--blue); border: 2px solid var(--blue); border-radius: 50%; }
+.examples .credit { justify-self: start; margin: 0; font-size: .8rem; }
 
 .quiz-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: .5rem; }
 .clue { font-size: 1.35rem; line-height: 1.35; margin-bottom: 1rem; }
@@ -266,6 +278,7 @@ summary { min-height: 1.75rem; }
   .bar { grid-column: 2; grid-row: 1; }
   .page { grid-template-columns: 1fr 20rem; gap: 2.5rem; align-items: start; }
   .word-page { padding: 1.75rem; }
+  .flashcard .grades { margin: 1rem -1.75rem -1.75rem; padding-inline: 1.75rem; }
   .browsing .page { grid-template-columns: 1fr; }
   .studying header { grid-template-columns: 1fr; }
   .studying .bar { grid-column: 1; }

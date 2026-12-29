@@ -2,6 +2,7 @@ node_modules
 dist
 public/dictionary.txt
 public/hsk.json
+public/examples.tsv
 *.zip
 .wrangler
 .dev.vars*

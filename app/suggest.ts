@@ -146,7 +146,7 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
 }
 
 /** Example sentences on a word's page. Only this section is redrawn, so an open photo search beside it is left alone. */
-export function exampleSentences(host: Host, word: SavedWord): HTMLElement {
+export function exampleSentences(host: Host, word: SavedWord, written: HTMLElement): HTMLElement {
   const { card } = word;
   const section = h("section", {});
   const own: Host = { ...host, redraw: () => { if (section.isConnected) draw(); }, choose: (s) => host.choose(s, card.traditional) };
@@ -162,7 +162,7 @@ export function exampleSentences(host: Host, word: SavedWord): HTMLElement {
     const request = about("sentences", card.id);
     section.replaceChildren(...(request
       ? outcome(own, request, "Example sentences", { again: () => ask(), fresh: () => ask(true), feedback: (said) => ask(true, said) })
-      : [h("h2", {}, "Example sentences"), h("button", { type: "button", class: "link", click: () => ask() }, "Write some with words I know")]).filter((c): c is Node | string => Boolean(c)));
+      : [h("h2", {}, "Example sentences"), written, h("button", { type: "button", class: "link", click: () => ask() }, "Write some with words I know")]).filter((c): c is Node | string => Boolean(c)));
   };
   draw();
   return section;

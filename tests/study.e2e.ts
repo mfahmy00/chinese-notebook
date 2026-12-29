@@ -140,6 +140,7 @@ test("the flashcard section stands alone: no search, word list, word of the day 
     assert.equal(await app.page.getByRole("searchbox").count(), 0);
     assert.equal(await app.page.locator("#saved").isVisible(), false);
     assert.equal(await app.page.locator(".daily, .result, .suggested").count(), 0);
+    assert.equal(await app.page.locator(".flashcard .examples").count(), 0);
   };
   await level(1).waitFor();
   await alone();
@@ -151,4 +152,52 @@ test("the flashcard section stands alone: no search, word list, word of the day 
   await app.page.locator(".daily").waitFor();
   assert.equal(await app.page.locator(".levels").count(), 0);
   await app.page.getByRole("searchbox").waitFor();
+});
+
+test("a turned card has the definition, example sentences and a way into the notebook, and keeps your place", async () => {
+  const words = dictionary.decks()[1].map((id) => dictionary.byId(id)!);
+  await openCards();
+  await level(2).click();
+  await button("Turn over").click();
+  const card = app.page.locator(".flashcard");
+  assert.deepEqual(await card.locator(".meanings li").allTextContents(), words[0].english);
+  await card.getByText("Linguistic use").waitFor();
+  await card.locator(".examples li").first().waitFor();
+  assert.ok((await card.locator(".examples mark").first().innerText()).includes(words[0].traditional));
+  assert.match(await card.locator(".examples .quiet").first().innerText(), /[āáǎàēéěèīíǐìōóǒòūúǔù]/);
+  assert.match((await card.locator(".examples a").first().getAttribute("href"))!, /tatoeba\.org\/sentences\/show\/\d+/);
+  await card.getByRole("button", { name: "Add to my notebook" }).click();
+  await card.getByText("Open in my notebook").click();
+  await app.page.locator(".word-page .examples li").first().waitFor();
+  await app.page.getByText("← Flashcards").click();
+  await button("Knew it").click();
+  await app.page.getByText("9 to go").waitFor();
+  assert.deepEqual(app.errors, []);
+});
+
+test("without the example file, a card still shows its definition", async () => {
+  await app.page.context().route("**/examples.tsv", (route) => route.abort());
+  await openCards();
+  await level(1).click();
+  await button("Turn over").click();
+  await app.page.locator(".flashcard").getByText("None for this word yet.").waitFor();
+  await app.page.locator(".flashcard .meanings li").first().waitFor();
+  assert.deepEqual(app.errors, []);
+});
+
+test("the title and links share one line on every screen, signed in or not", async () => {
+  for (const width of [320, 360, 375, 393, 430, 768, 1280]) {
+    await app.page.setViewportSize({ width, height: 800 });
+    for (const label of ["Sign in", "M"]) {
+      const spread = await app.page.evaluate((text) => {
+        const account = document.querySelector<HTMLElement>("#to-account")!;
+        account.hidden = false;
+        account.textContent = text;
+        account.classList.toggle("initial", text === "M");
+        const middles = [...document.querySelectorAll(".name, nav a")].map((el) => { const r = el.getBoundingClientRect(); return (r.top + r.bottom) / 2; });
+        return Math.max(...middles) - Math.min(...middles) + Math.max(0, document.documentElement.scrollWidth - innerWidth) * 100;
+      }, label);
+      assert.ok(spread < 12, `${width} ${label}: ${spread}`);
+    }
+  }
 });

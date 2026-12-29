@@ -32,7 +32,7 @@ function offline(): Plugin {
         .filter((f) => f !== "sw.js" && !f.startsWith("_"))
         .sort();
       const fonts = files.filter((f) => f.endsWith(".woff2"));
-      const core = files.filter((f) => /\.(js|css|webmanifest|png)$/.test(f) || f === "dictionary.txt" || f === "hsk.json");
+      const core = files.filter((f) => /\.(js|css|webmanifest|png)$/.test(f) || ["dictionary.txt", "hsk.json", "examples.tsv"].includes(f));
       const list = [["./", version("index.html")], ...core.map((f) => [f, version(f)])];
       const source = readFileSync(new URL("./app/service-worker.js", import.meta.url), "utf8");
       writeFileSync(join(out, "sw.js"), source.replace("__CORE__", JSON.stringify(list)).replace("__FONTS__", JSON.stringify(fonts)));

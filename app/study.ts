@@ -3,6 +3,8 @@ import { type Card, LEVELS } from "../src/dictionary.ts";
 import type { Notebook } from "../src/notebook.ts";
 import { deckProgress, type Grade, pickCards, scheduleCard, whenDue } from "../src/review.ts";
 import { changed } from "./account.ts";
+import { aiSettings } from "./ai.ts";
+import { examplesFor } from "./examples.ts";
 import { characters, type Child, h, playButtons, wordLink } from "./parts.ts";
 import { prefs, setPrefs } from "./prefs.ts";
 import type { Jobs } from "./worker.ts";
@@ -13,9 +15,11 @@ const CARDS = /^#cards=([1-7])$/;
 const AT_ONCE = 10;
 
 export const onTodayPage = () => location.hash === TODAY;
-const openLevel = () => Number(location.hash.match(CARDS)?.[1] ?? 0);
+const levelIn = (hash: string) => Number(hash.match(CARDS)?.[1] ?? 0);
+const openLevel = () => levelIn(location.hash);
 /** The list of levels, or a round of cards. */
-export const onCardsPage = () => location.hash === FLASHCARDS || openLevel() > 0;
+export const onCards = (hash: string) => hash === FLASHCARDS || levelIn(hash) > 0;
+export const onCardsPage = () => onCards(location.hash);
 
 export type StudyHost = {
   notebook: () => Notebook;
@@ -61,7 +65,21 @@ function keepButton(host: StudyHost, card: Card): HTMLElement {
   } }, "Add to my notebook");
 }
 
-const meanings = (card: Card) => h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));
+/** Everything the dictionary says about a word. */
+function definition(card: Card): Child[] {
+  const fact = (name: string, value: Child) => value && [h("dt", {}, name), h("dd", {}, value)];
+  const han = (text: string, lang = "zh-Hant") => h("span", { class: "han big", lang }, text);
+  return [
+    h("ol", { class: "meanings" }, ...card.english.map((e) => h("li", {}, e))),
+    h("dl", {}, ...[
+      fact("Linguistic use", card.partsOfSpeech.join(", ")),
+      fact("Simplified", card.simplified !== card.traditional && han(card.simplified, "zh-Hans")),
+      fact("In Taiwan", card.taiwan && `${card.taiwan.pinyin} ${card.taiwan.bopomofo}`),
+      fact("Also read", card.otherReadings.join(", ")),
+      fact("Measure words", card.measureWords.length > 0 && han(card.measureWords.join("、"))),
+    ].flatMap((f) => f || [])),
+  ];
+}
 
 function wordOfTheDay(host: StudyHost): Child {
   const level = prefs().daily;
@@ -81,7 +99,7 @@ function wordOfTheDay(host: StudyHost): Child {
   } }, ...["Levels 2 to 4", ...Array.from({ length: LEVELS }, (_, i) => `Level ${i + 1}`)].map((label, i) => h("option", { value: String(i), selected: i === level }, label)));
   return h("section", { class: "word-page daily", "aria-label": "Word of the day" },
     h("div", { class: "panel-top" }, h("h2", {}, "Word of the day"), h("span", { class: "sort" }, choose)),
-    ...(card ? [characters(card), playButtons(card), meanings(card), keepButton(host, card)] : [h("p", { class: "quiet" }, "Opening the dictionary…")]));
+    ...(card ? [characters(card), playButtons(card), keepButton(host, card), ...definition(card), examplesFor(host.work, card)] : [h("p", { class: "quiet" }, "Opening the dictionary…")]));
 }
 
 export const todayView = (host: StudyHost, review: Child[]): Child[] =>
@@ -175,7 +193,9 @@ export function cardsView(host: StudyHost): Child[] {
     h("article", { class: `word-page flashcard${current.shown ? "" : " face-down"}`, click: current.shown ? undefined : turn },
       characters(card, current.shown ? "all" : "characters"),
       ...(current.shown
-        ? [playButtons(card), meanings(card), h("div", { class: "grades" },
+        ? [playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
+            examplesFor(host.work, card, h("p", { class: "quiet" }, aiSettings() ? "None for this word yet. Add it to your notebook and AI can write some there." : "None for this word yet.")),
+            h("div", { class: "grades" },
             gradeButton("forgot", "Forgot", "1"), gradeButton("almost", "Almost", "2"), gradeButton("knew", "Knew it", "3", true))]
         : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over"))])),
   ];
