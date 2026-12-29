@@ -6,7 +6,9 @@ import { openApp } from "./browser.ts";
 
 const app = openApp(4523);
 const dictionary = loadDictionary();
-const button = (name: string | RegExp) => app.page.getByRole("button", { name });
+/** Answers are looked for below the card only, since an example sentence is a button too and may say "easy" or "good". */
+const button = (name: string | RegExp) =>
+  (["Again", "Hard", "Good", "Easy"].includes(String(name)) ? app.page.locator(".grades") : app.page).getByRole("button", { name });
 const openCards = () => app.page.locator("#to-cards").click();
 const level = (n: number) => app.page.locator(".levels a").nth(n - 1);
 const face = () => app.page.locator(".flashcard .box").allInnerTexts().then((t) => t.join(""));

@@ -275,17 +275,32 @@ test("the reminder can be turned on, tested, changed and turned off", async (t) 
   await lookUp(page, "bank", "銀行");
   await page.locator("#to-today").click();
   await page.getByText("Remind me every day").click();
-  await page.getByLabel("Time").fill("08:30");
+  await page.getByLabel("Time").fill("20:00");
   await page.getByRole("button", { name: "Turn on the reminder" }).click();
-  await page.getByText("On: every day around 8:30 AM").waitFor();
+  const times = page.locator(".times strong");
+  await page.locator(".times").getByText("8:00 PM").waitFor();
   const endpoint = "https://fcm.googleapis.com/fcm/send/this-device";
-  assert.deepEqual(site.asked, [{ method: "PUT", path: "", body: { endpoint, time: "08:30", zone: "Asia/Taipei" } }]);
+  assert.deepEqual(site.asked, [{ method: "PUT", path: "", body: { endpoint, times: ["20:00"], zone: "Asia/Taipei", always: false } }]);
   await page.getByRole("button", { name: "Send a test now" }).click();
   await page.getByText("Sent. It should appear").waitFor();
-  await page.getByLabel("Time").fill("20:00");
-  await page.getByRole("button", { name: "Change the time" }).click();
-  await page.getByText("On: every day around 8:00 PM").waitFor();
-  assert.deepEqual(site.asked.slice(1).map(({ method, path, body }) => [method, path, body.time]), [["POST", "/test", undefined], ["PUT", "", "20:00"]]);
+  await page.getByLabel("Another time").fill("08:30");
+  await page.getByRole("button", { name: "Add this time" }).click();
+  await page.locator(".times").getByText("8:30 AM").waitFor();
+  assert.deepEqual(await times.allTextContents(), ["8:30 AM", "8:00 PM"]);
+  await page.getByLabel("Another time").fill("08:30");
+  await page.getByRole("button", { name: "Add this time" }).click();
+  await page.getByText("You already have a reminder at 8:30 AM").waitFor();
+  await page.getByLabel("Once I've studied").selectOption("Remind me anyway");
+  await page.getByText("You'll be reminded every time.").waitFor();
+  await page.getByRole("button", { name: "Remove 8:00 PM" }).click();
+  await page.getByText("Removed 8:00 PM.").waitFor();
+  assert.deepEqual(await times.allTextContents(), ["8:30 AM"]);
+  assert.deepEqual(site.asked.slice(1).map(({ method, path, body }) => [method, path, body.times, body.always]),
+    [["POST", "/test", undefined, undefined], ["PUT", "", ["08:30", "20:00"], false], ["PUT", "", ["08:30", "20:00"], true], ["PUT", "", ["08:30"], true]]);
+  // A reminder set in the first version, with its one time, is still there.
+  await page.evaluate(() => { const { times, always, ...rest } = JSON.parse(localStorage["chinese-notebook-reminder"]); localStorage["chinese-notebook-reminder"] = JSON.stringify({ ...rest, time: times[0] }); });
+  await page.reload();
+  await page.locator(".times").getByText("8:30 AM").waitFor();
 
   // Studying tells the server once, and nothing about what was studied.
   site.asked.length = 0;
@@ -299,7 +314,7 @@ test("the reminder can be turned on, tested, changed and turned off", async (t) 
   assert.deepEqual(site.asked, [{ method: "POST", path: "/studied", body: { endpoint } }]);
 
   await page.goto(`${site.url}#options`);
-  await page.getByRole("button", { name: "Turn off the reminder" }).click();
+  await page.getByRole("button", { name: "Turn off reminders" }).click();
   await page.getByRole("button", { name: "Turn on the reminder" }).waitFor();
   assert.equal(site.asked.at(-1)!.method, "DELETE");
   assert.deepEqual(errors, []);

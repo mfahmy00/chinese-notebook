@@ -8,6 +8,7 @@ const PLACES = [/^fcm\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/,
 /** Cloudflare's free plan lets one run contact 50 addresses. Whoever is left waits for the next run. */
 const PER_RUN = 40;
 const MOST_DEVICES = 5000;
+const MOST_TIMES = 6;
 /** A reminder held up for longer than this, by a fault somewhere, is dropped instead of arriving at an odd hour. */
 const TOO_LATE = 2 * 3_600_000;
 const tooMany = hourly(60);
@@ -15,7 +16,7 @@ const tooManyTests = hourly(10);
 
 type Env = { DB?: Database };
 type Keys = { public: string; private: string; site: string };
-type Device = { endpoint: string; time: string; zone: string; next: number; studied: number };
+type Device = { endpoint: string; time: string; zone: string; next: number; studied: number; always: number };
 
 const base64url = (bytes: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(bytes as ArrayBuffer))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const text = (value: unknown) => base64url(new TextEncoder().encode(JSON.stringify(value)));
@@ -84,20 +85,23 @@ export function nextAt(time: string, zone: string, after: number): number {
   }
 }
 
-/** Sends what is due. A device that was studied on today is left in peace. */
+/** The first of several clock times to come. Ones that pass together, between two runs, make one reminder. */
+export const nextOf = (times: string, zone: string, after: number) => Math.min(...times.split(",").map((time) => nextAt(time, zone, after)));
+
+/** Sends what is due. A device that was studied on today is left in peace, unless it asked to be reminded anyway. */
 export async function sendReminders(env: Env, now = Date.now()): Promise<void> {
   const db = env.DB;
   if (!db) return;
   await prepare(db);
-  const { results } = await db.prepare("SELECT endpoint, time, zone, next, studied FROM reminders WHERE next <= ?1 ORDER BY next LIMIT ?2").bind(now, PER_RUN).all<Device>();
+  const { results } = await db.prepare("SELECT endpoint, time, zone, next, studied, always FROM reminders WHERE next <= ?1 ORDER BY next LIMIT ?2").bind(now, PER_RUN).all<Device>();
   if (!results.length) return;
   const keys = await db.prepare("SELECT public, private, site FROM push_keys WHERE id = 1").first<Keys>();
   if (!keys) return;
   // Moved on to tomorrow before anything is sent, so a fault halfway can't send the same reminder over and over.
-  await db.batch(results.map((d) => db.prepare("UPDATE reminders SET next = ?1 WHERE endpoint = ?2").bind(nextAt(d.time, d.zone, now), d.endpoint)));
+  await db.batch(results.map((d) => db.prepare("UPDATE reminders SET next = ?1 WHERE endpoint = ?2").bind(nextOf(d.time, d.zone, now), d.endpoint)));
   const pass = passes(keys);
-  await Promise.all(results.map(async ({ endpoint, zone, next, studied }) => {
-    if (now - next > TOO_LATE || dateIn(zone, studied) === dateIn(zone, now)) return;
+  await Promise.all(results.map(async ({ endpoint, zone, next, studied, always }) => {
+    if (now - next > TOO_LATE || (!always && dateIn(zone, studied) === dateIn(zone, now))) return;
     if ((await wake(endpoint, pass)).result === "gone") await forget(db, endpoint);
   }));
 }
@@ -112,6 +116,11 @@ const isEndpoint = (value: unknown): value is string => {
     return false;
   }
 };
+/** Puts the times in order and drops repeats. Null when any of them isn't a time. */
+function tidyTimes(value: unknown): string | null {
+  if (!Array.isArray(value) || !value.length || value.length > MOST_TIMES) return null;
+  return value.every((t) => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) ? [...new Set(value as string[])].sort().join(",") : null;
+}
 const isZone = (value: unknown): value is string => {
   if (typeof value !== "string" || value.length > 60) return false;
   try {
@@ -130,15 +139,16 @@ export async function reminders(request: Request, env: Env, path: string): Promi
     if (request.method === "GET" && !path) return answer(200, { key: (await keysFor(db, site)).public });
     if (request.headers.get("origin") !== site) return answer(403, { problem: "input" });
     if (tooMany(visitorOf(request))) return answer(429, { problem: "limit" });
-    const { endpoint, time, zone } = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+    const { endpoint, time, times = [time], zone, always } = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
     if (!isEndpoint(endpoint)) return answer(400, { problem: "input" });
     await prepare(db);
     const now = Date.now();
 
     if (request.method === "PUT" && !path) {
-      if (typeof time !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time) || !isZone(zone)) return answer(400, { problem: "input" });
-      const { changes } = (await db.prepare("INSERT INTO reminders (endpoint, time, zone, next, studied) SELECT ?1, ?2, ?3, ?4, 0 WHERE (SELECT COUNT(*) FROM reminders) < ?5 OR EXISTS (SELECT 1 FROM reminders WHERE endpoint = ?1) ON CONFLICT (endpoint) DO UPDATE SET time = ?2, zone = ?3, next = ?4")
-        .bind(endpoint, time, zone, nextAt(time, zone, now), MOST_DEVICES).run()).meta;
+      const all = tidyTimes(times);
+      if (!all || !isZone(zone)) return answer(400, { problem: "input" });
+      const { changes } = (await db.prepare("INSERT INTO reminders (endpoint, time, zone, next, studied, always) SELECT ?1, ?2, ?3, ?4, 0, ?6 WHERE (SELECT COUNT(*) FROM reminders) < ?5 OR EXISTS (SELECT 1 FROM reminders WHERE endpoint = ?1) ON CONFLICT (endpoint) DO UPDATE SET time = ?2, zone = ?3, next = ?4, always = ?6")
+        .bind(endpoint, all, zone, nextOf(all, zone, now), MOST_DEVICES, always === true ? 1 : 0).run()).meta;
       return changes ? answer(200, {}) : answer(429, { problem: "limit" });
     }
     if (request.method === "DELETE" && !path) {

@@ -1,4 +1,4 @@
-// A daily study reminder on this device. The server only knows when to wake it. What the reminder says comes from a note left here.
+// Daily study reminders on this device. The server only knows when to wake it. What the reminder says comes from a note left here.
 import type { Notebook } from "../src/notebook.ts";
 import { type Child, h, notify } from "./parts.ts";
 import { onApplePhone, onHomeScreen } from "./phone.ts";
@@ -9,13 +9,20 @@ const KEY = "chinese-notebook-reminder";
 /** Where the service worker looks for the note. */
 const NOTE = "chinese-notebook-reminder";
 const USUAL_TIME = "19:00";
+const MOST_TIMES = 6;
 
 /** `told` is the last day the server heard that something was studied, and `sent` the last day it was given this device's details. */
-type Reminder = { time: string; endpoint: string; told?: string; sent?: string };
+type Reminder = {
+  times: string[]; endpoint: string; told?: string; sent?: string;
+  /** Remind even on a day when something was already studied. */
+  always?: boolean;
+};
 const reminder = (): Reminder | null => {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return typeof saved?.time === "string" && typeof saved?.endpoint === "string" ? saved : null;
+    // The first version had one time.
+    const { time, times = [time], ...rest } = saved;
+    return Array.isArray(times) && times.length && times.every((t) => typeof t === "string") && typeof rest.endpoint === "string" ? { ...rest, times } : null;
   } catch {
     return null;
   }
@@ -68,10 +75,11 @@ async function subscribe(): Promise<string> {
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 const today = () => new Date().toDateString();
 
-async function set(time: string): Promise<void> {
+async function set(times: string[], always = reminder()?.always ?? false): Promise<void> {
   const endpoint = await subscribe();
-  await call("PUT", "", { endpoint, time, zone: zone() });
-  keep({ time, endpoint, sent: today() });
+  const tidy = [...new Set(times)].sort();
+  await call("PUT", "", { endpoint, times: tidy, zone: zone(), always });
+  keep({ times: tidy, endpoint, always, sent: today() });
 }
 
 /** Also when signing out, so no one is reminded of words that are no longer here. */
@@ -94,7 +102,7 @@ export async function findReminders(): Promise<boolean> {
     if (response.ok && typeof key === "string") siteKey = key;
   } catch { /* Offline, or hosted without them. */ }
   const mine = reminder();
-  if (siteKey && mine && possible && mine.sent !== today() && Notification.permission === "granted") await set(mine.time).catch(() => {});
+  if (siteKey && mine && possible && mine.sent !== today() && Notification.permission === "granted") await set(mine.times).catch(() => {});
   return siteKey !== before;
 }
 
@@ -133,7 +141,7 @@ const clock = (time: string) => new Date(`2026-01-01T${time}`).toLocaleTimeStrin
 /** The reminder's part of the study options. */
 export function reminderOptions(notebook: () => Notebook, redraw: () => void): Child[] {
   if (!siteKey) return [];
-  const title = h("h2", {}, "Reminder");
+  const title = h("h2", {}, "Reminders");
   if (needsHomeScreen()) {
     return [h("section", {}, title, h("p", {}, "On an iPhone or iPad, reminders work only in the Home Screen app:"),
       h("ol", { class: "steps" },
@@ -143,7 +151,7 @@ export function reminderOptions(notebook: () => Notebook, redraw: () => void): C
   if (!possible) return [h("section", {}, title, h("p", { class: "quiet" }, "This browser can't show reminders. Try Chrome, Edge, Firefox or Safari."))];
 
   const mine = reminder();
-  const time = h("input", { type: "time", id: "option-reminder", value: mine?.time ?? USUAL_TIME, required: true }) as HTMLInputElement;
+  const time = h("input", { type: "time", id: "option-reminder", value: USUAL_TIME, required: true }) as HTMLInputElement;
   /** Runs one step with the buttons resting, and says what went wrong, if anything. */
   const doing = (step: () => Promise<string>) => async (event: Event) => {
     const buttons = (event.currentTarget as HTMLElement).closest("section")!.querySelectorAll("button");
@@ -156,24 +164,40 @@ export function reminderOptions(notebook: () => Notebook, redraw: () => void): C
     redraw();
   };
   const button = (label: string, step: () => Promise<string>, kind = "action") => h("button", { type: "button", class: kind, click: (e) => void doing(step)(e) }, label);
-  const save = async () => {
+  const add = async () => {
     // Asked first, straight from the tap: phones refuse the question otherwise.
     if ((await Notification.requestPermission()) !== "granted") throw BLOCKED();
-    await set(time.value || USUAL_TIME);
+    const chosen = time.value || USUAL_TIME;
+    if (mine?.times.includes(chosen)) return `You already have a reminder at ${clock(chosen)}.`;
+    await set([...(mine?.times ?? []), chosen]);
     noteForReminder(notebook);
-    return `You'll be reminded around ${clock(reminder()!.time)}.`;
+    return `You'll be reminded around ${clock(chosen)}.`;
   };
-  const field = h("div", { class: "field" }, h("label", { for: "option-reminder" }, "Time"), time);
-  if (!mine) return [h("section", {}, title, h("p", {}, "Get a notification on this device when it's time to study."), field, h("div", { class: "play" }, button("Turn on the reminder", save)))];
-  if (Notification.permission === "denied") return [h("section", {}, title, h("p", {}, BLOCKED().message), button("Turn off the reminder", async () => { await stopReminders(); return "The reminder is off."; }, "link"))];
+  const off = async () => { await stopReminders(); return "Reminders are off."; };
+  const field = (label: string, action: string) => [h("div", { class: "field" }, h("label", { for: "option-reminder" }, label), time), h("div", { class: "play" }, button(action, add, mine ? "action quiet-action" : "action"))];
+  if (!mine) return [h("section", {}, title, h("p", {}, "Get a notification on this device when it's time to study. You can add more than one."), ...field("Time", "Turn on the reminder"))];
+  if (Notification.permission === "denied") return [h("section", {}, title, h("p", {}, BLOCKED().message), button("Turn off reminders", off, "link"))];
+
+  const studied = h("select", { id: "option-always", change: (event) => {
+    const always = (event.currentTarget as HTMLSelectElement).selectedIndex === 1;
+    void doing(async () => { await set(mine.times, always); return always ? "You'll be reminded every time." : "Reminders stay quiet once you've studied that day."; })(event);
+  } }, h("option", { selected: !mine.always }, "Stay quiet for the rest of the day"), h("option", { selected: Boolean(mine.always) }, "Remind me anyway"));
   return [h("section", {}, title,
-    h("p", {}, `On: every day around ${clock(mine.time)}, on this device. If you've already studied that day, it stays quiet.`), field,
-    h("div", { class: "play" }, button("Change the time", save, "action quiet-action")),
+    h("p", {}, "Every day on this device, around:"),
+    h("ul", { class: "wishes times" }, ...mine.times.map((t) => h("li", {}, h("strong", {}, clock(t)),
+      h("button", { type: "button", class: "link", "aria-label": `Remove ${clock(t)}`, click: (e) => void doing(async () => {
+        const left = mine.times.filter((other) => other !== t);
+        if (!left.length) return off();
+        await set(left);
+        return `Removed ${clock(t)}.`;
+      })(e) }, "Remove")))),
+    ...(mine.times.length < MOST_TIMES ? field("Another time", "Add this time") : [h("p", { class: "quiet" }, `That's the most there can be: ${MOST_TIMES} a day.`)]),
+    h("div", { class: "field" }, h("label", { for: "option-always" }, "Once I've studied"), studied),
     h("div", { class: "row" },
       button("Send a test now", async () => {
         await leaveNote(notebook()).catch(() => {});
         await call("POST", "/test", { endpoint: mine.endpoint });
         return "Sent. It should appear within a few seconds.";
       }, "link"),
-      button("Turn off the reminder", async () => { await stopReminders(); return "The reminder is off."; }, "link")))];
+      button("Turn off reminders", off, "link")))];
 }

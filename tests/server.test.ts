@@ -228,3 +228,44 @@ test("reminders can't be used to contact other places, or from other websites", 
   assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 410);
   assert.equal(asked.length, 0);
 });
+
+test("a device can have several reminders a day, each sent once, and may ask for them after studying too", async () => {
+  await remind("GET", "");
+  assert.equal((await turnOn({ time: undefined, times: ["19:00", "08:00", "19:00", "12:30"], zone: "UTC" })).status, 200);
+  assert.equal(device().time, "08:00,12:30,19:00");
+  google = () => new Response(null, { status: 201 });
+  const day = Date.parse("2030-05-01T00:00:00Z");
+  env.DB.raw.prepare("UPDATE reminders SET next = ?").run(day + 8 * 3_600_000);
+  const sentAt: number[] = [];
+  for (let minute = 0; minute < 2 * 1440; minute += 5) {
+    const before = asked.length;
+    await sendReminders(env as any, day + minute * 60_000);
+    if (asked.length > before) sentAt.push(minute / 60);
+  }
+  assert.deepEqual(sentAt, [8, 12.5, 19, 32, 36.5, 43]);
+  // Studying at 9 on the third day quiets the other two, unless they were asked for anyway.
+  const third = day + 2 * 86_400_000;
+  const sentOnThird = async () => {
+    asked = [];
+    env.DB.raw.prepare("UPDATE reminders SET next = ?, studied = ?").run(third + 8 * 3_600_000, 0);
+    for (let minute = 0; minute < 1440; minute += 5) {
+      if (minute === 540) env.DB.raw.prepare("UPDATE reminders SET studied = ?").run(third + 540 * 60_000);
+      await sendReminders(env as any, third + minute * 60_000);
+    }
+    return asked.length;
+  };
+  assert.equal(await sentOnThird(), 1);
+  await turnOn({ time: undefined, times: ["08:00", "12:30", "19:00"], zone: "UTC", always: true });
+  assert.equal(await sentOnThird(), 3);
+  for (const times of [[], ["25:00"], ["08:00", 5], "08:00", Array.from({ length: 7 }, (_, i) => `0${i}:00`)]) assert.equal((await turnOn({ time: undefined, times })).status, 400);
+});
+
+test("a database from before several reminders gets what it lacks, and keeps its devices", async () => {
+  env.DB.raw.exec("CREATE TABLE reminders (endpoint TEXT PRIMARY KEY, time TEXT NOT NULL, zone TEXT NOT NULL, next INTEGER NOT NULL, studied INTEGER NOT NULL DEFAULT 0)");
+  env.DB.raw.prepare("INSERT INTO reminders VALUES (?, '19:00', 'UTC', ?, 0)").run(PHONE, Date.now() - 1000);
+  await remind("GET", "");
+  google = () => new Response(null, { status: 201 });
+  await sendReminders(env as any);
+  assert.equal(asked.length, 1);
+  assert.equal(device().always, 0);
+});

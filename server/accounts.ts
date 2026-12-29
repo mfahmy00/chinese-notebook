@@ -27,7 +27,8 @@ const TABLES = [
   "CREATE TRIGGER IF NOT EXISTS people_gone AFTER DELETE ON people BEGIN DELETE FROM pictures WHERE person = OLD.id; DELETE FROM sessions WHERE person = OLD.id; END",
   // How many characters were sent to Google each day, to translate and to speak ("voice" and the day), so the free amount is never passed.
   "CREATE TABLE IF NOT EXISTS translated (day TEXT PRIMARY KEY, characters INTEGER NOT NULL)",
-  // Devices to remind, by the address their browser gave them. Nothing ties them to an account. Times are in milliseconds.
+  // Devices to remind, by the address their browser gave them. Nothing ties them to an account. "time" holds one or more clock times,
+  // such as "08:00,19:00", and "next" and "studied" are in milliseconds.
   "CREATE TABLE IF NOT EXISTS reminders (endpoint TEXT PRIMARY KEY, time TEXT NOT NULL, zone TEXT NOT NULL, next INTEGER NOT NULL, studied INTEGER NOT NULL DEFAULT 0)",
   "CREATE INDEX IF NOT EXISTS reminders_next ON reminders (next)",
   "CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK (id = 1), public TEXT NOT NULL, private TEXT NOT NULL, site TEXT NOT NULL)",
@@ -37,6 +38,8 @@ async function makeTables(db: Database): Promise<void> {
   await db.batch(TABLES.map((sql) => db.prepare(sql)));
   // Lets the site's owner see which accounts are still in use. The first version didn't note it, so older accounts start from now.
   await db.prepare("ALTER TABLE people ADD COLUMN seen INTEGER NOT NULL DEFAULT 0").run().catch(() => { /* It is already there. */ });
+  // Devices that signed up when there was only one reminder a day stay quiet once something was studied, as they did then.
+  await db.prepare("ALTER TABLE reminders ADD COLUMN always INTEGER NOT NULL DEFAULT 0").run().catch(() => { /* It is already there. */ });
   await db.prepare("UPDATE people SET seen = ?1 WHERE seen = 0").bind(Date.now()).run();
 }
 const prepared = new WeakMap<Database, Promise<unknown>>();
