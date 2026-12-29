@@ -2,11 +2,8 @@
 // from the files given, and adds the sound ones to data/examples-written.tsv. The pinyin is only needed when a word has several readings.
 //   node scripts/check-written.ts sentences.txt
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { loadDictionary } from "../src/load.ts";
 
-const { Converter } = createRequire(import.meta.url)("opencc-js");
-const toTaiwan = Converter({ from: "cn", to: "tw" });
 const dictionary = loadDictionary();
 const deck = new Set(dictionary.decks().flat());
 const file = new URL("../data/examples-written.tsv", import.meta.url);
@@ -21,15 +18,14 @@ for (const line of process.argv.slice(2).flatMap((path) => readFileSync(path, "u
   const cards = dictionary.readings(word).filter((c) => c.traditional === word && deck.has(c.id) && (!pinyin || compact(c.id.split("|")[2]) === pinyin));
   const wrong = rest.length || !english ? "not three parts"
     : !cards.length ? "no such card"
-      : cards.length > 1 ? `several readings: ${cards.map((c) => compact(c.id.split("|")[2])).join(", ")}`
+      // Two entries that sound the same, such as 薰, can share a sentence.
+      : new Set(cards.map((c) => c.pinyin)).size > 1 ? `several readings: ${cards.map((c) => compact(c.id.split("|")[2])).join(", ")}`
         : !chinese.includes(word) ? "the word isn't in it"
-          : !/^[\p{Script=Han}，。？！、；：「」A-Z0-9]+[。？！]$/u.test(chinese) ? "odd characters"
+          : !/^[\p{Script=Han}，。？！、；：「」《》A-Z0-9]+[。？！]$/u.test(chinese) ? "odd characters"
             : !/[.?!"]$/.test(english) ? "English has no ending"
               : [...chinese].some((c) => /\p{Script=Han}/u.test(c) && !dictionary.readings(c).some((r) => r.traditional === c)) ? "a character that isn't traditional" : "";
   if (wrong) problems.push(`${wrong}: ${line}`);
-  else kept.set(`${cards[0].id}\t${chinese}`, [cards[0].id, chinese, english].join("\t"));
-  const taiwan = toTaiwan(chinese);
-  if (!wrong && taiwan !== chinese && !/[台只]/.test(chinese)) problems.push(`look at: ${chinese} → ${taiwan}`);
+  else for (const { id } of cards) kept.set(`${id}\t${chinese}`, [id, chinese, english].join("\t"));
 }
 writeFileSync(file, [...kept.values()].join("\n") + "\n");
 console.log(`${kept.size} kept`, problems.length ? `\n${problems.join("\n")}` : "");

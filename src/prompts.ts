@@ -87,7 +87,17 @@ type Confirmed = Part & { card: Card | null };
  * Finds the dictionary entry for a word as the AI read it. A word the dictionary lacks is split into pieces it has.
  * A character whose reading can't be confirmed is kept without pinyin, so wrong pinyin is never shown.
  */
-export function confirmWord(dictionary: Dictionary, word: string, pinyin: string): Confirmed[] {
+/**
+ * A word's readings as it is written. Several traditional characters can share a simplified one, so 只 is
+ * also the simplified form of 秖 and 隻. Text that is itself simplified gives no such hint.
+ */
+const readingsAs = (dictionary: Dictionary, piece: string, isSimplified = false): Card[] => {
+  const all = dictionary.readings(piece);
+  const exact = isSimplified ? [] : all.filter((c) => c.traditional === piece);
+  return exact.length ? exact : all;
+};
+
+export function confirmWord(dictionary: Dictionary, word: string, pinyin: string, isSimplified = false): Confirmed[] {
   const chars = [...word];
   const syllables = (pinyin.toLowerCase().match(/[a-zü:]+[1-5]/g) ?? []).map((s, i, all) => (all.length === chars.length ? plainTone(chars[i], s) : s));
   const same = (a: string, b: string) => {
@@ -96,7 +106,7 @@ export function confirmWord(dictionary: Dictionary, word: string, pinyin: string
   };
   const find = (piece: string, sounds: string[]): Confirmed | null => {
     const said = toToneMarks(sounds.join(" "));
-    for (const card of dictionary.readings(piece)) {
+    for (const card of readingsAs(dictionary, piece, isSimplified)) {
       const found = { text: card.traditional, id: card.id, meaning: card.english[0] ?? "", card };
       if (same(card.pinyin, said)) return { ...found, pinyin: card.pinyin, bopomofo: card.bopomofo };
       if (card.taiwan && same(card.taiwan.pinyin, said)) return { ...found, ...card.taiwan };
@@ -296,24 +306,46 @@ export function checkLesson(reply: string, point: string, dictionary: Dictionary
 
 // ---------------------------------------------------------------- Without AI
 
+const asConfirmed = (card: Card): Confirmed => ({ text: card.traditional, pinyin: card.pinyin, bopomofo: card.bopomofo, id: card.id, meaning: card.english[0] ?? "", card });
+
+/** Divides a sentence into words. When it is known to use a certain word, that word isn't split or read some other way: 停/機車, not 停機/車. */
+function divide(dictionary: Dictionary, han: string, known?: Card): string[] {
+  const words = dictionary.segment(han);
+  const at = known ? han.indexOf(known.traditional) : -1;
+  if (!known || at < 0 || words.includes(known.traditional)) return words;
+  // Inside a longer word that sounds the same it can stay, as 妹 in 兄妹.
+  const syllables = known.pinyin.toLowerCase();
+  const longer = words.find((w) => w.includes(known.traditional));
+  const from = longer ? [...longer.slice(0, longer.indexOf(known.traditional))].length : 0;
+  const count = [...known.traditional].length;
+  if (longer && dictionary.readings(longer).every((r) => r.pinyin.toLowerCase().split(" ").slice(from, from + count).join(" ") === syllables)) return words;
+  return [...dictionary.segment(han.slice(0, at)), known.traditional, ...dictionary.segment(han.slice(at + known.traditional.length))];
+}
+
 /**
  * Builds a card from a plain translation, which comes with no word list or pinyin. `hear` guesses the pinyin of simplified text.
  * The dictionary corrects most of its mistakes, since whole words rarely have two readings.
  */
-export function plainPhrase(dictionary: Dictionary, chinese: string, english: string, hear: (simplified: string) => string[]): Suggestion | null {
+export function plainPhrase(dictionary: Dictionary, chinese: string, english: string, hear: (simplified: string) => string[], known?: Card): Suggestion | null {
   const han = hanOnly(chinese);
   if (!han || !english.trim()) return null;
   const simplified = [...han].map((c) => dictionary.readings(c)[0]?.simplified ?? c).join("");
+  const isSimplified = [...han].some((c) => dictionary.readings(c).length && !dictionary.readings(c).some((r) => r.traditional === c));
   const heard = hear(simplified);
   let at = 0;
-  const parts = dictionary.segment(han).flatMap((word): Confirmed[] => {
+  const parts = divide(dictionary, han, known).flatMap((word): Confirmed[] => {
     const length = [...word].length;
-    const confirmed = confirmWord(dictionary, word, heard.slice(at, at + length).join(" "));
+    const confirmed = confirmWord(dictionary, word, heard.slice(at, at + length).join(" "), isSimplified);
     at += length;
     if (confirmed.length === 1 && confirmed[0].card) return confirmed;
-    const [usual] = dictionary.readings(word);
-    return usual ? [{ text: usual.traditional, pinyin: usual.pinyin, bopomofo: usual.bopomofo, id: usual.id, meaning: usual.english[0] ?? "", card: usual }] : confirmed;
+    const [usual] = readingsAs(dictionary, word, isSimplified);
+    return usual ? [asConfirmed(usual)] : confirmed;
   });
+  // The sentence was chosen for one reading of a word, which is surer than working it out: 還 may be huán here, not hái.
+  if (known && !parts.some((p) => p.id === known.id)) {
+    const at = parts.findIndex((p) => p.text === known.traditional);
+    if (at >= 0) parts[at] = asConfirmed(known);
+  }
   const made = cardFrom(dictionary, chinese.trim(), parts, english.trim());
   return { ...made, note: "", literal: "", grammar: [], topics: [] };
 }

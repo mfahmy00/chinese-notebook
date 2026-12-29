@@ -18,22 +18,21 @@ export function keepOffline(): void {
 export function followUpdates(isIdle: () => boolean): void {
   if (!canStore) return;
   const { serviceWorker } = navigator;
-  // On a first visit the app is stored for the first time, which is not an update.
-  let running = Boolean(serviceWorker.controller);
   let waiting = false;
   const move = () => {
     if (!waiting || !isIdle()) return;
     waiting = false;
     location.reload();
   };
-  serviceWorker.addEventListener("message", (event) => event.ports[0]?.postMessage("understood"));
-  serviceWorker.startMessages();
-  serviceWorker.addEventListener("controllerchange", () => {
-    waiting = running;
-    running = true;
+  // The stored app says so when it has just replaced an older version. On a first visit there is none, and it says nothing.
+  serviceWorker.addEventListener("message", (event) => {
+    event.ports[0]?.postMessage("understood");
+    waiting = true;
     move();
   });
+  serviceWorker.startMessages();
   addEventListener("hashchange", move);
+  setInterval(() => void serviceWorker.getRegistration().then((r) => r?.waiting?.postMessage("take over")).catch(() => {}), 3000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
     move();

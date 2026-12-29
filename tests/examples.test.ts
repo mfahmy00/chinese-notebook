@@ -27,10 +27,10 @@ test("every sentence written by AI contains its word and uses only traditional c
   }
 });
 
-test("every card has two sentences in levels 1 to 4, and at least one in level 5", () => {
+test("every card has a sentence, and two in levels 1 to 4", () => {
   const count = new Map<string, number>();
   for (const [id] of [...rows, ...written]) count.set(id, (count.get(id) ?? 0) + 1);
-  const short = dictionary.decks().slice(0, 5).flatMap((deck, i) => deck.filter((id) => (count.get(id) ?? 0) < (i < 4 ? 2 : 1)));
+  const short = dictionary.decks().flatMap((deck, i) => deck.filter((id) => (count.get(id) ?? 0) < (i < 4 ? 2 : 1)));
   assert.deepEqual(short, []);
 });
 

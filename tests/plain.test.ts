@@ -36,3 +36,13 @@ test("a single dictionary word is that word, and a reply with no Chinese is refu
   assert.equal(read("回家").card.id, dictionary.readings("回家")[0].id);
   assert.equal(plainPhrase(dictionary, "OK!", "ok", hear), null);
 });
+
+test("characters stay as they were written, and a known word is neither split nor misread", () => {
+  assert.equal(read("她只喝水，不喝咖啡。").card.traditional, "她只喝水，不喝咖啡。");
+  assert.equal(read("從這裡到村子大約有五里路。").card.traditional, "從這裡到村子大約有五里路。");
+  const known = (word: string, pinyin: string) => dictionary.readings(word).find((c) => c.pinyin === pinyin)!;
+  const words = (chinese: string, card: ReturnType<typeof known>) => plainPhrase(dictionary, chinese, "english", hear, card)!.parts.map((p) => `${p.text} ${p.pinyin}`);
+  assert.ok(words("這裡不能停機車。", known("機車", "jī chē")).includes("機車 jī chē"));
+  assert.ok(words("我明天要去圖書館還書。", known("還", "huán")).some((w) => /^還.* huán/.test(w)));
+  assert.ok(words("他背著一個大背包。", known("背", "bēi")).includes("背 bēi"));
+});

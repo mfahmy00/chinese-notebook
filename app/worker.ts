@@ -62,18 +62,10 @@ function loadExamples() {
   }));
 }
 
-/** The sentence was chosen for one reading of a word, which is surer than working it out: 還 is huán here, not hái. */
-function withWord({ card, parts }: Suggestion, word: Card): Omit<Example, "source"> {
-  const at = parts.some((p) => p.id === word.id) ? -1 : parts.findIndex((p) => p.text === word.traditional);
-  if (at < 0) return { card, parts };
-  const right = parts.map((p, i) => (i === at ? { text: p.text, pinyin: word.pinyin, bopomofo: word.bopomofo, id: word.id, meaning: word.english[0] ?? "" } : p));
-  return { parts: right, card: { ...card, pinyin: right.map((p) => p.pinyin).join(" "), bopomofo: right.map((p) => p.bopomofo).join(" ") } };
-}
-
 /** Chinese without pinyin, made into a phrase with it. */
-async function sound(dictionary: Dictionary, chinese: string, english: string): Promise<Suggestion | null> {
+async function sound(dictionary: Dictionary, chinese: string, english: string, known?: Card): Promise<Suggestion | null> {
   const { pinyin } = await import("pinyin-pro");
-  return plainPhrase(dictionary, chinese, english, (text) => pinyin(text, { toneType: "num", type: "array" }).map((s) => s.replace(/0$/, "5").replace("ü", "u:")));
+  return plainPhrase(dictionary, chinese, english, (text) => pinyin(text, { toneType: "num", type: "array" }).map((s) => s.replace(/0$/, "5").replace("ü", "u:")), known);
 }
 
 async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[keyof Jobs]["result"]> {
@@ -86,9 +78,14 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
       return made && [made];
     }
     case "examples": {
-      const made = await Promise.all(((await loadExamples()).get(input.id) ?? []).map(async ([chinese, english, source]) => ({ made: await sound(dictionary, chinese, english), source })));
       const word = dictionary.byId(input.id);
-      return made.flatMap((m) => (m.made && word ? [{ ...withWord(m.made, word), source: m.source }] : []));
+      const made = await Promise.all(((await loadExamples()).get(input.id) ?? []).map(async ([chinese, english, source]) => ({ made: await sound(dictionary, chinese, english, word), source })));
+      return made.flatMap((m) => {
+        if (!m.made) return [];
+        const { card, parts } = m.made;
+        // A sentence that is a single entry in the dictionary, such as 恭喜發財, has no parts but itself.
+        return [{ card, parts: parts.length ? parts : [{ text: card.traditional, pinyin: card.pinyin, bopomofo: card.bopomofo, id: card.id, meaning: card.english[0] ?? "" }], source: m.source }];
+      });
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
     case "decks": return dictionary.decks();

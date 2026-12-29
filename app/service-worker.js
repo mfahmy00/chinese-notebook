@@ -38,18 +38,24 @@ addEventListener("install", (event) => {
   })());
 });
 
+// The browser can leave a finished version waiting although it asked to take over. The page then asks again.
+addEventListener("message", () => skipWaiting());
+
 addEventListener("activate", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     const wanted = new Set([...CORE.map(key), ...FONTS.map((path) => new URL(path, registration.scope).href)]);
-    for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+    const old = (await cache.keys()).filter((request) => !wanted.has(request.url));
+    await Promise.all(old.map((request) => cache.delete(request)));
     await clients.claim();
+    // Nothing older was stored, so this is a first visit, and the page already shows this version.
+    if (!old.length) return;
     // Pages know how to move to the new version at a good moment. Ones from before they learned to don't answer, and would show the
     // old version until closed, so those sitting on the opening page are opened again from here.
     const pages = await clients.matchAll({ type: "window", includeUncontrolled: true });
-    await Promise.all(pages.filter((client) => !client.url.includes("#")).map(async (client) => {
+    await Promise.all(pages.map(async (client) => {
       // Not waited for: the page can't load until this step has finished.
-      if (!(await answers(client))) client.navigate(client.url).catch(() => {});
+      if (!(await answers(client)) && !client.url.includes("#")) client.navigate(client.url).catch(() => {});
     }));
   })());
 });
