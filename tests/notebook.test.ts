@@ -273,3 +273,30 @@ test("a picture found by itself doesn't outrank a topic chosen on another device
   const both = agree(phone, laptop).get(bank)!;
   assert.deepEqual([both.topics, both.photo!.link], [["places"], "a"]);
 });
+
+const suggestion = (note: string, inDepth: boolean) => ({
+  card: { ...card("回家"), id: "phrase|我想回家", traditional: "我想回家", pinyin: inDepth ? "right" : "guessed", english: ["I want to go home"], partsOfSpeech: ["sentence" as const] },
+  parts: [{ text: "回家", pinyin: "huí jiā", bopomofo: "", id: card("回家").id, meaning: "" }],
+  note, literal: inDepth ? "I want return-home" : "", grammar: inDepth ? [{ point: "想 + verb", brief: "Wanting." }] : [], topics: [], picture: inDepth ? "house" : "",
+});
+
+test("AI's details replace a plain translation of the same phrase, never the other way round, on every device", () => {
+  const phone = new Notebook();
+  phone.recordSuggestion("go home", suggestion("Translated by Google.", false), day(1));
+  const laptop = Notebook.load(phone.save());
+  phone.recordSuggestion("go home", suggestion("To anyone.", true), day(2));
+  laptop.recordSuggestion("go home", suggestion("Translated by Google.", false), day(3));
+  const both = agree(phone, laptop).words()[0];
+  assert.deepEqual([both.card.pinyin, both.note, both.literal, both.picture], ["right", "To anyone.", "I want return-home", "house"]);
+  phone.recordSuggestion("go home", suggestion("Translated by Google.", false), day(4));
+  assert.equal(phone.words()[0].note, "To anyone.");
+});
+
+test("a lesson rewritten after feedback replaces the old one on every device", () => {
+  const lesson = (text: string) => ({ point: "了", structure: "", explanation: [text], english: "", examples: [], mistakes: [] });
+  const phone = new Notebook();
+  phone.saveLesson(lesson("old"), day(1));
+  const laptop = Notebook.load(phone.save());
+  laptop.saveLesson(lesson("better"), day(2));
+  assert.deepEqual(agree(phone, laptop).lesson("了")!.explanation, ["better"]);
+});

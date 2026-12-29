@@ -72,6 +72,14 @@ h2 { font-size: 1rem; margin: 1.5rem 0 .5rem; }
 @keyframes breathe { to { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .working { animation: none; } }
 .credit { font-size: .9rem; color: var(--soft); margin-top: .5rem; }
+.deeper { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.deeper > small { display: block; margin-top: .35rem; }
+.action.quiet-action { background: transparent; color: var(--blue); border: 2px solid var(--blue); }
+.reply { padding: .7rem .9rem; margin-bottom: .75rem; border-radius: 4px; background: var(--sheet); border: 2px solid var(--grid); }
+.feedback { margin-top: .75rem; }
+.feedback form { display: grid; gap: .6rem; justify-items: start; }
+.feedback textarea { width: 100%; font: inherit; color: inherit; font-size: 1.05rem; padding: .6rem .75rem; background: var(--page); border: 2px solid var(--grid); border-radius: 4px; resize: vertical; }
+.wishes li { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid var(--line); }
 .row { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; align-items: baseline; }
 
 .word-page .picture { border: 0; padding: 0; margin-top: 1rem; display: grid; gap: .35rem; }

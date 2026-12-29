@@ -24,6 +24,8 @@ export type GrammarPoint = { point: string; brief: string };
 
 export type Lesson = {
   point: string;
+  /** When it was written. A lesson rewritten after your feedback replaces the older one everywhere. */
+  at?: string;
   /** The pattern as a formula: "subject + 想 + verb". */
   structure: string;
   explanation: string[];
@@ -41,6 +43,8 @@ export type SavedWord = {
   topicsBy?: "ai" | "you";
   /** The words a phrase is made of. Missing for a single word. */
   parts?: Part[];
+  /** When AI last wrote this phrase's details. Between two devices, the later version wins. */
+  improved?: string;
   /** When to use it. */
   note?: string;
   /** The phrase in English, word for word, to show how the Chinese is built. */
@@ -59,6 +63,9 @@ export type SavedWord = {
   /** Missing until the word's first quiz. */
   review?: Review;
 };
+
+/** Whether AI has already written this phrase's details. Those saved before `improved` was noted are known by what they contain. */
+export const isInDepth = (word: SavedWord) => Boolean(word.improved || word.literal || word.grammar?.length);
 
 /** Stands for "no category yet" when browsing. */
 export const UNSORTED = "unsorted";
@@ -131,13 +138,23 @@ export class Notebook {
   }
 
   /** Saves something the AI suggested, already sorted. */
-  recordSuggestion(query: string, { card, parts, note, literal, grammar, topics, picture }: Suggestion, at: Date = new Date()): SavedWord {
-    const word = this.record(query, card, at);
-    if (parts.length) word.parts = parts;
-    if (note) word.note = note;
-    if (literal) word.literal = literal;
-    if (grammar.length) word.grammar = grammar;
-    word.picture ??= picture;
+  recordSuggestion(query: string, suggestion: Suggestion, at: Date = new Date()): SavedWord {
+    this.record(query, suggestion.card, at);
+    return this.enrich(suggestion, at)!;
+  }
+
+  /** Adds what a suggestion knows to a phrase already saved, without counting it as looked up again. */
+  enrich({ card, parts, note, literal, grammar, topics, picture }: Suggestion, at: Date = new Date()): SavedWord | undefined {
+    const word = this.#words.get(card.id);
+    if (!word) return undefined;
+    // AI knows more about a phrase than a plain translation does, so it may replace one, but not the other way round.
+    const fromAi = Boolean(literal || grammar.length);
+    if (parts.length && (fromAi || !isInDepth(word))) {
+      Object.assign(word, { card, parts });
+      if (note) word.note = note;
+      if (fromAi) Object.assign(word, { literal, grammar, improved: at.toISOString() });
+    }
+    word.picture ||= picture;
     if (topics.length && !word.topics.length && !word.topicsBy) Object.assign(word, { topics: [...topics], topicsBy: "ai" });
     return word;
   }
@@ -153,7 +170,7 @@ export class Notebook {
       const word = this.#words.get(id);
       if (!word) continue;
       if (!word.partsOfSpeech.length) word.partsOfSpeech = partsOfSpeech;
-      word.picture ??= picture;
+      word.picture ||= picture;
       if (!word.topics.length && !word.topicsBy) Object.assign(word, { topics, topicsBy: "ai" });
     }
   }
@@ -171,8 +188,8 @@ export class Notebook {
     return this.#lessons.get(point);
   }
 
-  saveLesson(lesson: Lesson): void {
-    this.#lessons.set(lesson.point, lesson);
+  saveLesson(lesson: Lesson, at: Date = new Date()): void {
+    this.#lessons.set(lesson.point, { ...lesson, at: at.toISOString() });
   }
 
   /** Records a quiz answer and decides when the word comes back. */
@@ -226,7 +243,10 @@ export class Notebook {
    * either side goes unless it was used again afterwards, and both sides end up the same whichever way round they are merged.
    */
   merge(other: Notebook): void {
-    for (const lesson of other.#lessons.values()) if (!this.#lessons.has(lesson.point)) this.#lessons.set(lesson.point, lesson);
+    for (const lesson of other.#lessons.values()) {
+      const mine = this.#lessons.get(lesson.point);
+      if (!mine || (lesson.at ?? "") > (mine.at ?? "")) this.#lessons.set(lesson.point, lesson);
+    }
     for (const theirs of other.#words.values()) {
       const mine = this.#words.get(theirs.card.id);
       if (!mine) {
@@ -248,11 +268,15 @@ export class Notebook {
         if (theirs.noPicture !== undefined) mine.noPicture = theirs.noPicture;
         mine.changed = theirs.changed;
       } else if (!mine.partsOfSpeech.length) mine.partsOfSpeech = [...theirs.partsOfSpeech];
+      if ((theirs.improved ?? "") > (mine.improved ?? "")) {
+        const { card, parts, note, literal, grammar, improved } = theirs;
+        Object.assign(mine, { card, parts, note, literal, grammar, improved });
+      }
       if (theirs.parts) mine.parts ??= theirs.parts;
       if (theirs.note) mine.note ??= theirs.note;
       if (theirs.literal) mine.literal ??= theirs.literal;
       if (theirs.grammar) mine.grammar ??= theirs.grammar;
-      if (theirs.picture !== undefined) mine.picture ??= theirs.picture;
+      if (theirs.picture !== undefined) mine.picture ||= theirs.picture;
       if (theirs.photo && theirs.photo.at > (mine.photo?.at ?? "")) mine.photo = { ...theirs.photo };
       if (mine.noPicture) delete mine.photo;
       if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };

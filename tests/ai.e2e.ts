@@ -433,12 +433,13 @@ async function fakeGoogle(answer: () => { status?: number; json: unknown }) {
 test("someone with no key gets a free translation, credited to Google, and can save it", async () => {
   const asked = await fakeGoogle(() => ({ json: { text: "我想回家。" } }));
   await begin();
-  await app.page.getByText("Add AI for lessons").waitFor();
+  await app.page.getByText("Add AI for in-depth answers").waitFor();
   await search("I want to go home");
   await button(/^Translate/).click();
   await app.page.locator(".result.phrase", { hasText: "wǒ xiǎng huí jiā" }).waitFor();
   assert.equal(await app.page.getByRole("link", { name: "Translated by Google" }).getAttribute("href"), "https://translate.google.com");
-  await app.page.getByText("This is a machine translation").waitFor();
+  await app.page.getByText("It may be stiff").waitFor();
+  await app.page.getByText("Needs your own AI key").waitFor();
   await app.page.locator(".result.phrase").click();
   await app.page.locator(".word-page").getByText("Translated by Google.").waitFor();
   await button("Save all 3 words").click();
@@ -450,7 +451,7 @@ test("someone with no key gets a free translation, credited to Google, and can s
 test("a Chinese sentence is put into English for free, and saved", async () => {
   const asked = await fakeGoogle(() => ({ json: { text: "I want to go home." } }));
   await begin();
-  await app.page.getByText("Add AI for lessons").waitFor();
+  await app.page.getByText("Add AI for in-depth answers").waitFor();
   await search("我想回家");
   await app.page.getByRole("searchbox").press("Enter");
   await app.page.getByText("Saved 我想回家 to your notebook.").waitFor();
@@ -458,25 +459,130 @@ test("a Chinese sentence is put into English for free, and saved", async () => {
   assert.deepEqual((await saved()).words()[0].card.english, ["I want to go home."]);
 });
 
-test("with a key, AI is used instead of Google", async () => {
-  const asked = await fakeGoogle(() => ({ json: { text: "x" } }));
-  await fakeAi(app.page, () => ({ reply: GO_HOME }));
+test("Google answers first, and AI only when asked to go deeper", async () => {
+  const asked = await fakeGoogle(() => ({ json: { text: "我想回家。" } }));
+  const sent = await fakeAi(app.page, (s) => (isSorting(s) ? sortAll(s) : { reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("I want to go home");
+  await button(/^Translate/).waitFor();
+  assert.equal(await button("Go deeper with AI").count(), 0);
+  await app.page.getByRole("searchbox").press("Enter");
+  await app.page.getByRole("link", { name: "Translated by Google" }).waitFor();
+  assert.deepEqual([asked.length, sent.length], [1, 0]);
+  await button("Go deeper with AI").click();
+  await app.page.locator(".deeper .result.phrase", { hasText: "我要回家了。" }).waitFor();
+  assert.equal(await app.page.locator(".result.phrase").count(), 3);
+  assert.deepEqual([asked.length, sent.length], [1, 1]);
+});
+
+test("a word in the dictionary shows the dictionary first, with both others offered after", async () => {
+  const asked = await fakeGoogle(() => ({ json: { text: "銀行" } }));
+  const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("bank");
+  await app.page.locator(".result", { hasText: "銀行" }).first().waitFor();
+  await app.page.getByRole("searchbox").press("Enter");
+  const order = await app.page.locator("#main").innerText();
+  assert.ok(order.indexOf("銀行") < order.indexOf("Translate with Google") && order.indexOf("Translate with Google") < order.indexOf("Go deeper with AI"));
+  assert.deepEqual([asked.length, sent.length], [0, 0]);
+});
+
+test("a phrase saved from Google can be taken deeper later, which improves the saved one", async () => {
+  await fakeGoogle(() => ({ json: { text: "我想回家。" } }));
+  await fakeAi(app.page, (s) => (isSorting(s) ? sortAll(s) : { reply: GO_HOME }));
   await turnOn();
   await begin();
   await search("I want to go home");
   await button(/^Translate/).click();
-  await app.page.locator(".result.phrase").first().waitFor();
-  assert.equal(asked.length, 0);
+  await app.page.locator(".result.phrase").click();
+  await app.page.locator(".word-page").getByText("Translated by Google.").waitFor();
+  await button("Go deeper with AI").click();
+  await app.page.locator(".deeper .result.phrase", { hasText: "我想回家。" }).click();
+  await app.page.getByText("Grammar in this phrase").waitFor();
+  await app.page.getByText("Word for word: I want return-home").waitFor();
+  assert.equal(await app.page.getByText("Translated by Google.").count(), 0);
+  await app.page.getByText("Looked up once").waitFor();
+  assert.equal((await saved()).words().length, 1);
+});
+
+const CASUAL = { ...GO_HOME, reply: "You're right, that was stiff. This is what friends say.", options: [GO_HOME.options[1]] };
+const isFeedback = (s: Sent) => String(s.body.messages[0].content).includes("<feedback>");
+
+test("feedback gets a better answer and a reply, and is remembered only if you say so", async () => {
+  const sent = await fakeAi(app.page, (s) => (isSorting(s) ? sortAll(s) : { reply: isFeedback(s) ? CASUAL : GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("I want to go home");
+  await button(/^Translate/).click();
+  await app.page.getByText("Not happy with this answer?").click();
+  await button("Sounds stiff").click();
+  await button("Get a better answer").click();
+  await app.page.getByText("This is what friends say.").waitFor();
+  assert.equal(await app.page.locator(".result.phrase").count(), 1);
+  const { messages, output_config } = sent[1].body;
+  assert.match(messages[0].content, /<previous>\n我想回家。[\s\S]*<feedback>Say it the way people really talk/);
+  assert.ok(output_config.format.schema.required.includes("reply"));
+  assert.doesNotMatch(sent[1].body.system, /<wishes>/);
+
+  await app.page.getByText("Not happy with this answer?").click();
+  await app.page.getByLabel("What should be different?").fill("Use words from Taiwan");
+  await app.page.getByLabel("Remember this for future answers").check();
+  await button("Get a better answer").click();
+  await wait(async () => sent.length === 3);
+  assert.match(sent[2].body.system, /<wishes>\n- Use words from Taiwan\n<\/wishes>/);
+
+  await app.page.reload();
+  await search("I want to go home");
+  await button(/^Translate/).click();
+  await app.page.locator(".result.phrase", { hasText: "我要回家了。" }).waitFor();
+  assert.equal(sent.length, 3);
+  await search("something else entirely now");
+  await button(/^Translate/).click();
+  await wait(async () => sent.length === 4);
+  assert.match(sent[3].body.system, /Use words from Taiwan/);
+  await app.page.goto(`${app.url}#settings`);
+  await button("Forget: Use words from Taiwan").click();
+  assert.equal(await app.page.getByText("Use words from Taiwan").count(), 0);
+  assert.deepEqual(app.errors, []);
+});
+
+test("a lesson can be sent back too, and the old one stays if the new one fails", async () => {
+  let works = false;
+  const sent = await fakeAi(app.page, (s) => (isSorting(s) ? sortAll(s) : isLesson(s)
+    ? isFeedback(s) ? (works ? { reply: { ...LESSON, reply: "Here is more on 不.", explanation: ["To say no, put 不 before 想."] } } : { status: 400 }) : { reply: LESSON }
+    : { reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("I want to go home");
+  await button(/^Translate/).click();
+  await app.page.locator(".result.phrase").first().click();
+  await app.page.getByRole("link", { name: /想 \+ verb/ }).click();
+  await app.page.getByText("goes right before the verb").waitFor();
+  const complain = async () => {
+    await app.page.getByText("Not happy with this answer?").click();
+    await app.page.getByLabel("What should be different?").fill("How do I say no?");
+    await button("Get a better answer").click();
+  };
+  await complain();
+  await app.page.locator(".verdict.bad").waitFor();
+  await app.page.getByText("goes right before the verb").waitFor();
+  works = true;
+  await complain();
+  await app.page.getByText("Here is more on 不.").waitFor();
+  await app.page.getByText("To say no, put 不 before 想.").waitFor();
+  assert.match(sent.filter(isFeedback)[0].body.messages[0].content, /<previous>\nsubject \+ 想 \+ verb[\s\S]*<feedback>How do I say no\?/);
 });
 
 test("when the free translator is used up, it says so and points to AI", async () => {
   await fakeGoogle(() => ({ status: 429, json: { problem: "limit" } }));
   await begin();
-  await app.page.getByText("Add AI for lessons").waitFor();
+  await app.page.getByText("Add AI for in-depth answers").waitFor();
   await search("I want to go home");
   await button(/^Translate/).click();
   await app.page.getByText("reached its limit").waitFor();
-  await app.page.locator("#main").getByRole("link", { name: "AI settings" }).click();
+  await button("Go deeper with AI").click();
   await app.page.getByText("You already have free translation").waitFor();
 });
 

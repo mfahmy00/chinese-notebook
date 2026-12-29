@@ -1,7 +1,7 @@
 import "@fontsource/lxgw-wenkai-tc/400.css";
 import "./style.css";
 import { type Card, PARTS_OF_SPEECH } from "../src/dictionary.ts";
-import { Notebook, type SavedWord, TOPICS } from "../src/notebook.ts";
+import { isInDepth, Notebook, type SavedWord, TOPICS } from "../src/notebook.ts";
 import type { Suggestion } from "../src/prompts.ts";
 import { lessonLink, lessonView, openLesson } from "./grammar-page.ts";
 import { pickForQuiz, whenDue } from "../src/review.ts";
@@ -15,7 +15,7 @@ import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPi
 import { forgetPrefs, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
-import { canTranslate, exampleSentences, type Host, translate, translation } from "./suggest.ts";
+import { canTranslate, exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
 import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
@@ -134,6 +134,7 @@ const host: Host = {
   checkSentences: (reply, { card, topics }) => work("sentences", { reply, word: card.traditional, topics }),
   checkLesson: (reply, point) => work("lesson", { reply, point }),
   redrawLesson: () => showMain(),
+  wishesChanged: () => changed(),
   keep: (suggestion, query) => {
     keepSuggestion(suggestion, query);
     notify(`Saved ${suggestion.card.traditional} to your notebook.`);
@@ -148,9 +149,10 @@ const host: Host = {
 
 function keepSuggestion(suggestion: Suggestion, query: string): void {
   const { id } = suggestion.card;
-  if (lastPick === query + id && notebook.get(id)) return;
+  // The same phrase from the same search again, now perhaps from AI: not another look-up, but it may know more.
+  if (lastPick === query + id && notebook.get(id)) notebook.enrich(suggestion);
+  else notebook.recordSuggestion(query, suggestion);
   lastPick = query + id;
-  notebook.recordSuggestion(query, suggestion);
   save();
 }
 
@@ -348,6 +350,15 @@ function wordView(word: SavedWord): Child[] {
         ...fact("Next review", word.review ? whenDue(word.review.due, new Date()) : "now")),
       picker(word, "topics", "Topic"),
       picker(word, "partsOfSpeech", "Linguistic use"),
+      word.parts && !isInDepth(word) && h("section", {}, h("h2", {}, "Want to understand it better?"),
+        h("button", { type: "button", class: "action", click: () => {
+          // Asked in the person's own words, so the AI can offer better ways to say it, not just explain this one.
+          const query = word.searches[0].query;
+          input.value = query;
+          search();
+          location.hash = "";
+          void goDeeper(host, query);
+        } }, "Go deeper with AI")),
       word.parts ? phraseWords(word) : exampleSentences(host, word),
       related.length > 0 && h("section", {}, h("h2", {}, "Shares a character with"),
         h("ul", { class: "words" }, ...related.slice(0, 12).map((r) => wordItem(r.word)))),
@@ -404,7 +415,7 @@ function showSaved(): void {
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
     " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), ")",
     h("br", {}), `This version: ${new Date(__BUILT__).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
-  const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for lessons, sorting and natural phrasing" : "Turn on AI translation and sorting");
+  const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for in-depth answers and sorting" : "Turn on AI translation and sorting");
   if (!words.length) {
     aside.replaceChildren(h("div", { class: "keep" }, ...[ai, installHelp(), restoreButton, credits].filter((c) => c !== false)));
     return;

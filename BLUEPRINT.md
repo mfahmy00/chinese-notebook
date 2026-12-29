@@ -21,7 +21,9 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 
 ## Phrases, grammar and pictures
 
-- **Translation is by meaning, never word for word.** The AI is told to write what native speakers really say, and to replace anything that only mirrors the English. "Word for word" is shown separately, so you can see how the Chinese is built.
+- **Dictionary first, then Google, then AI.** The first two are free. AI is asked only when someone taps "Go deeper with AI".
+- **Every AI answer can be sent back.** The person says what's wrong or asks a question, and the AI answers it and tries again. It is told not to change correct Chinese just to please. Feedback can be remembered, and is then followed in every later answer until it is forgotten in settings.
+- **AI translates by meaning, never word for word.** The AI is told to write what native speakers really say, and to replace anything that only mirrors the English. "Word for word" is shown separately, so you can see how the Chinese is built.
 - **The dictionary still has the last word on pinyin.** Each word of a phrase is looked up. A reading it doesn't confirm is left blank instead of guessed.
 - **Grammar lessons.** Each phrase lists up to three grammar points. Tapping one opens a lesson: the pattern, an explanation starting from your phrase, how English differs, examples and common mistakes. It is written once and kept. Translations and example sentences are kept on the device too, up to 500, so asking again is free.
 - **Chinese you look up is saved by itself** when you press Enter or paste it. English isn't, because one English word can have several answers.

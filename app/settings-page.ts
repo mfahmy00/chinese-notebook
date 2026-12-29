@@ -45,7 +45,7 @@ export function settingsView(changed: () => void): Child[] {
   const external = (href: string, text: string) => h("a", { href, target: "_blank", rel: "noopener" }, text);
   return [h("article", { class: "word-page settings" },
     h("h1", {}, "AI settings"),
-    googleReady() && !current && h("p", {}, "You already have free translation from Google, with nothing to set up. AI is an optional extra."),
+    googleReady() && !current && h("p", {}, "You already have free translation from Google, with nothing to set up. AI is an optional extra, for when you want to go deeper."),
     h("p", {}, "AI translates phrases, explains grammar, writes example sentences and sorts your words. It runs on your own Claude Console account, which is separate from a claude.ai subscription, and you pay for what you use."),
     h("ol", { class: "steps" },
       h("li", {}, "Sign in at ", external("https://platform.claude.com", "platform.claude.com"), " and add a small amount of credit, such as $5."),
@@ -58,7 +58,17 @@ export function settingsView(changed: () => void): Child[] {
     message,
     current && h("button", { type: "button", class: "remove", click: () => { saveAiSettings(null); key.value = ""; say("AI is off, and the key is gone from this device.", true); changed(); } }, "Turn off AI and remove the key"),
     h("small", {}, account() ? "The key is kept in your account, encrypted so only you can use it, and is left out of backups. " : "The key stays on this device and is left out of backups. ", "What you translate, and the words being sorted, are sent to Anthropic, which keeps requests for 30 days.", googleReady() ? " Without AI, what you translate is sent to Google." : "")),
-    pictureSettings(changed)];
+    wishSettings(changed), pictureSettings(changed)].filter(Boolean);
+}
+
+/** What the AI has been asked to remember. Each can be taken back. */
+function wishSettings(changed: () => void): HTMLElement | null {
+  if (!prefs().wishes.length) return null;
+  const list = h("ul", { class: "wishes" });
+  const draw = () => list.replaceChildren(...prefs().wishes.map((wish) => h("li", {}, h("span", {}, wish),
+    h("button", { type: "button", class: "link", "aria-label": `Forget: ${wish}`, click: () => { setPrefs({ wishes: prefs().wishes.filter((w) => w !== wish) }); changed(); draw(); } }, "Forget"))));
+  draw();
+  return h("article", { class: "word-page settings" }, h("h1", {}, "What the AI remembers"), h("p", {}, "Your feedback that it follows in every answer."), list);
 }
 
 function pictureSettings(changed: () => void): HTMLElement {

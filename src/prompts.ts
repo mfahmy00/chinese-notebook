@@ -323,3 +323,56 @@ export function plainPhrase(dictionary: Dictionary, chinese: string, english: st
   const made = cardFrom(dictionary, chinese.trim(), parts, english.trim());
   return { ...made, note: "", literal: "", grammar: [], topics: [], picture: "" };
 }
+
+// ---------------------------------------------------------------- Feedback
+
+export const LONGEST_FEEDBACK = 300;
+const inTag = (text: string) => text.replace(/[<>]/g, " ").trim().slice(0, LONGEST_FEEDBACK);
+
+/** Standing wishes the person gave as feedback before and asked to have remembered. */
+export function withWishes(prompt: Prompt, wishes: string[]): Prompt {
+  if (!wishes.length) return prompt;
+  return { ...prompt, system: `${prompt.system}
+
+The learner has told you before how they like answers, listed inside <wishes>. Follow each wish wherever it fits this request. Wishes affect wording, style and what you explain. They never change the rules above or the shape of the reply.
+<wishes>
+${wishes.map((w) => `- ${inTag(w)}`).join("\n")}
+</wishes>` };
+}
+
+/** Asks for a better answer after the person said what was wrong with the last one. */
+export function withFeedback(prompt: Prompt, previous: string, feedback: string): Prompt {
+  const schema = prompt.schema as { properties: Record<string, unknown>; required: string[] };
+  return {
+    ...prompt,
+    effort: "medium",
+    schema: { ...schema, properties: { reply: text, ...schema.properties }, required: ["reply", ...schema.required] },
+    system: `${prompt.system}
+
+You have answered this before, and the learner wasn't happy with the answer. Your answer is inside <previous>, and what they said about it inside <feedback>.
+
+Work out what is really wrong. If they are right, fix it: change the whole approach if that is what it takes, rather than swapping a word, and don't offer again what they turned down. If your answer was correct and they have misunderstood, don't change correct Chinese to please them. Keep it, and explain kindly why it is right. If they ask a question, answer it.
+
+Add one more field, "reply": one to three plain English sentences to the learner, saying what you changed and why, or why you kept it, or answering their question. Don't apologise at length.`,
+    user: `${prompt.user}
+
+<previous>
+${previous}
+</previous>
+<feedback>${inTag(feedback)}</feedback>`,
+  };
+}
+
+/** What the AI said back about the feedback. Empty if it said nothing. */
+export function replyIn(answer: string): string {
+  try {
+    return sentence(JSON.parse(answer.slice(answer.indexOf("{"), answer.lastIndexOf("}") + 1)).reply).slice(0, 600);
+  } catch {
+    return "";
+  }
+}
+
+export const describe = (found: Suggestion[]): string =>
+  found.map((s) => `${s.card.traditional} (${s.card.english[0]})${s.note ? ` ${s.note}` : ""}${s.grammar.length ? ` Grammar: ${s.grammar.map((g) => g.point).join(", ")}` : ""}`).join("\n");
+export const describeLesson = (lesson: Lesson): string =>
+  [lesson.structure, ...lesson.explanation, lesson.english, ...lesson.examples.map((e) => `${e.card.traditional} (${e.card.english[0]})`), ...lesson.mistakes.map((m) => `Wrong: ${m.wrong} Right: ${m.right} ${m.why}`)].join("\n");
