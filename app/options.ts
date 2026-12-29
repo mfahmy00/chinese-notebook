@@ -82,7 +82,7 @@ export function optionsView(back: string, redraw: () => void): Child[] {
       h("h1", {}, "Study options"),
       h("p", { class: "quiet" }, "These apply to flashcards and quizzes, and are saved as you choose."),
       group("Daily limits",
-        choose("fresh", "New words a day", "Each new word comes back several times in its first weeks, so 20 a day can grow to 100 or more reviews a day within a few months."),
+        choose("fresh", "New words a day", "Each new word comes back several times in its first weeks, so even 10 a day can grow to 50 or more reviews a day within a few months."),
         choose("reviews", "Reviews a day", "Flashcards and your notebook each get these amounts. Your own words from “Quiz these” are never held back.")),
       group("What you're asked",
         choose("cards", "Flashcards start with"),

@@ -6,9 +6,9 @@ const KEY = "chinese-notebook-prefs";
 
 /** Stands for "no limit", since a saved file can't hold infinity. */
 export const NO_LIMIT = 9999;
-/** What each study option can be, with Anki's standard or the app's earlier behaviour marked as the one to start from. */
+/** What each study option can be, and which it is until someone chooses. */
 export const STUDY = {
-  fresh: { from: 20, choices: [0, 5, 10, 15, 20, 30, 50, NO_LIMIT] },
+  fresh: { from: 10, choices: [0, 5, 10, 15, 20, 30, 50, NO_LIMIT] },
   reviews: { from: 200, choices: [25, 50, 100, 200, 500, NO_LIMIT] },
   cards: { from: "chinese", choices: ["chinese", "english", "sound", "turns"] as Side[] },
   quizzes: { from: "turns", choices: ["turns", "chinese", "english", "sound"] as Side[] },
@@ -45,6 +45,8 @@ const MOST_WISHES = 20;
 
 /** Anything missing or unknown becomes the usual choice, so an older or damaged copy still works. */
 function tidyStudy(saved: Record<string, unknown> | undefined): Study {
+  // The first version kept every option, chosen or not, and began with 20 new words. That 20 wasn't a choice.
+  if (saved && saved.fresh === 20 && Object.keys(STUDY).every((name) => Object.hasOwn(saved!, name))) saved = { ...saved, fresh: undefined };
   return Object.fromEntries(Object.entries(STUDY).map(([name, { from, choices }]) =>
     [name, (choices as readonly unknown[]).includes(saved?.[name]) ? saved![name] : from])) as Study;
 }
@@ -61,12 +63,17 @@ export function prefs(): Prefs {
     at: typeof saved?.at === "string" ? saved.at : "",
   };
 }
-export const setPrefs = (change: Partial<Prefs>) => localStorage.setItem(KEY, JSON.stringify({ ...prefs(), ...change, at: new Date().toISOString() }));
+/** The choices as they are saved and sent. Options left as they were are left out, so they follow if the usual one ever changes. */
+export function savedPrefs(all: Prefs = prefs()): Omit<Prefs, "study"> & { study: Partial<Study> } {
+  const study = Object.fromEntries(Object.entries(all.study).filter(([name, choice]) => choice !== STUDY[name as keyof Study].from));
+  return { ...all, study };
+}
+export const setPrefs = (change: Partial<Prefs>) => localStorage.setItem(KEY, JSON.stringify(savedPrefs({ ...prefs(), ...change, at: new Date().toISOString() })));
 export const setStudy = (change: Partial<Study>) => setPrefs({ study: { ...prefs().study, ...change } });
 /** The newest are kept when there are too many. */
 export const addWish = (wish: string) => setPrefs({ wishes: [...prefs().wishes.filter((w) => w !== wish), wish].slice(-MOST_WISHES) });
 /** Takes the choices from the account if they were made later than the ones here. */
-export function takePrefs(theirs: Prefs | undefined): void {
+export function takePrefs(theirs: ReturnType<typeof savedPrefs> | undefined): void {
   if (theirs && theirs.at > prefs().at) localStorage.setItem(KEY, JSON.stringify(theirs));
 }
 export const forgetPrefs = () => localStorage.removeItem(KEY);

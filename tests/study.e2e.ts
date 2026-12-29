@@ -101,8 +101,10 @@ test("flashcards hide the answer until turned, and progress is kept", async () =
   await level(2).getByText("10 of 443 learned").waitFor();
   await app.page.reload();
   await level(2).getByText("10 of 443 learned").waitFor();
-  // A new round goes on to other words.
+  // A new round goes on to other words, once the day's limit is passed.
   await level(2).click();
+  await app.page.getByText("That's your 10 new words for today").waitFor();
+  await button("10 more new words").click();
   await button("Turn over").waitFor();
   assert.equal(await face(), dictionary.byId(dictionary.decks()[1][10])!.traditional);
   assert.deepEqual(app.errors, []);
@@ -265,7 +267,7 @@ test("the options are saved as they are chosen, and can go back to the usual one
   assert.equal(await app.page.getByLabel("New words a day").inputValue(), "5");
   assert.match(await app.page.getByLabel("How much to remember").inputValue(), /^95%/);
   await app.page.getByText("Go back to the usual options").click();
-  assert.equal(await app.page.getByLabel("New words a day").inputValue(), "20");
+  assert.equal(await app.page.getByLabel("New words a day").inputValue(), "10");
   assert.equal(await app.page.getByText("Go back to the usual options").count(), 0);
   await app.page.getByText("← Flashcards").click();
   await level(1).waitFor();
@@ -377,6 +379,18 @@ test("undo brings the last cards back one by one, answer showing, also from the 
   await button("Easy").click();
   await app.page.getByText("All levels").click();
   await level(2).getByText("5 of 443 learned").waitFor();
-  await app.page.getByText("Today: 5 of 20 new, 0 reviewed").waitFor();
+  await app.page.getByText("Today: 5 of 10 new, 0 reviewed").waitFor();
   assert.deepEqual(app.errors, []);
+});
+
+test("10 new words a day is usual, also for who never chose, and choosing 20 is kept", async () => {
+  // What the first version saved when any other option was changed.
+  await choose({ fresh: 20, reviews: 200, cards: "english", quizzes: "turns", round: 10, spelling: "both", autoplay: false, accent: "taiwan", retention: 0.9 }, "#options");
+  const fresh = app.page.getByLabel("New words a day");
+  assert.equal(await fresh.inputValue(), "10");
+  assert.match(await app.page.getByLabel("Flashcards start with").inputValue(), /^English/);
+  await fresh.selectOption("20");
+  await app.page.reload();
+  assert.equal(await fresh.inputValue(), "20");
+  assert.match(await app.page.getByLabel("Flashcards start with").inputValue(), /^English/);
 });

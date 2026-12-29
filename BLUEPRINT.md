@@ -113,7 +113,7 @@ One page (`app/options.ts`), reached from Flashcards and Today. The choices foll
 
 | Option | Usual | Notes |
 |---|---|---|
-| New words a day | 20 | Across all levels. Flashcards and the notebook's quizzes each get this many. |
+| New words a day | 10 | Across all levels. Flashcards and the notebook's quizzes each get this many. |
 | Reviews a day | 200 | Words still being learned are never held back. |
 | What a flashcard starts with | Chinese | Or English, sound only, or Chinese and English in turn. |
 | What a quiz starts with | In turn | English means typing the Chinese. |

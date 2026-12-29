@@ -2,11 +2,11 @@
 import { Notebook } from "../src/notebook.ts";
 import { cleanName, newRecoveryCode, newSecret, type Opener, openerFromPassword, openerFromRecovery, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
 import { aiRecord, type AiRecord, takeAiRecord } from "./ai.ts";
-import { type Prefs, prefs, takePrefs } from "./prefs.ts";
+import { savedPrefs, takePrefs } from "./prefs.ts";
 
 export type Status = "saved" | "saving" | "offline" | "expired" | "full";
 type Account = { name: string; version: number; dirty: boolean };
-type Content = { notebook: unknown; ai: AiRecord | null; prefs?: Prefs };
+type Content = { notebook: unknown; ai: AiRecord | null; prefs?: ReturnType<typeof savedPrefs> };
 type Host = { notebook: () => Notebook; received: () => void };
 
 const ACCOUNT = "chinese-notebook-account";
@@ -108,7 +108,7 @@ export function sync(): Promise<void> {
   return running;
 }
 
-const contentNow = (): Content => ({ notebook: JSON.parse(host.notebook().save()), ai: aiRecord(), prefs: prefs() });
+const contentNow = (): Content => ({ notebook: JSON.parse(host.notebook().save()), ai: aiRecord(), prefs: savedPrefs() });
 
 async function pass(): Promise<void> {
   const key = await openVault();
@@ -140,7 +140,7 @@ async function syncNotebook(key: CryptoKey): Promise<void> {
       takeAiRecord(theirs.ai);
       takePrefs(theirs.prefs);
       host.received();
-      send = host.notebook().fingerprint() !== copy.fingerprint() || JSON.stringify([aiRecord(), prefs()]) !== JSON.stringify([theirs.ai, theirs.prefs]);
+      send = host.notebook().fingerprint() !== copy.fingerprint() || JSON.stringify([aiRecord(), savedPrefs()]) !== JSON.stringify([theirs.ai, theirs.prefs]);
     }
     const before = changes;
     if (!send) {
