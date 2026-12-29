@@ -1,5 +1,5 @@
 import { type Card, PARTS_OF_SPEECH, type PartOfSpeech } from "./dictionary.ts";
-import { type Grade, pack, type Packed, type Review, type Reviewed, schedule, scheduleCard, unpack } from "./review.ts";
+import { fromOld, type Grade, type OldPacked, pack, type Packed, type Review, type Reviewed, schedule, unpack } from "./review.ts";
 import type { Sorting, Suggestion } from "./prompts.ts";
 import { pinyinKey } from "./sounds.ts";
 
@@ -63,7 +63,7 @@ export type SortBy = "recent" | "most" | "pinyin" | "level";
 export type Browse = { topic?: string; use?: string; level?: string; sort?: SortBy };
 const LEVELS = ["1", "2", "3", "4", "5", "6", "7"];
 
-type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed> };
+type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed | OldPacked> };
 
 /** The word collection. It holds no file or database code, so the same class works on a phone, web page or server. */
 export class Notebook {
@@ -196,7 +196,7 @@ export class Notebook {
   grade(id: string, grade: Grade, at: Date = new Date()): SavedWord {
     const word = this.#words.get(id);
     if (!word) throw new Error(`"${id}" is not in the notebook`);
-    word.review = schedule(word, grade, at);
+    word.review = schedule(id, this.progress(id), grade, at);
     return word;
   }
 
@@ -211,7 +211,7 @@ export class Notebook {
 
   /** Records a flashcard answer. A word that is also in the notebook has it count there too. */
   study(id: string, grade: Grade, at: Date = new Date()): Review {
-    const review = scheduleCard(this.progress(id), grade, at);
+    const review = schedule(id, this.progress(id), grade, at);
     this.#studied.set(id, pack(review));
     const word = this.#words.get(id);
     if (word) word.review = review;
@@ -344,10 +344,10 @@ export class Notebook {
     if (data.version !== 1) throw new Error(`This notebook was saved in an unknown format (version ${data.version})`);
     const notebook = new Notebook();
     // Words once had pictures. What was noted about them is left out, so two devices don't keep seeing a difference.
-    for (const { picture, photo, noPicture, ...w } of data.words as (SavedWord & Record<"picture" | "photo" | "noPicture", unknown>)[]) notebook.#words.set(w.card.id, w);
+    for (const { picture, photo, noPicture, ...w } of data.words as (SavedWord & Record<"picture" | "photo" | "noPicture", unknown>)[]) notebook.#words.set(w.card.id, w.review ? { ...w, review: fromOld(w.review) } : w);
     for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
     for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
-    for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed);
+    for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed.length === 5 ? pack(unpack(packed)) : packed);
     return notebook;
   }
 }

@@ -213,12 +213,12 @@ test("two devices end up the same, and the later choice wins", () => {
   phone.categorize(card("銀行").id, { topics: ["places"] }, day(2));
   laptop.categorize(card("銀行").id, { topics: ["work & money"], partsOfSpeech: ["noun", "verb"] }, day(3));
   laptop.record("water", card("水"), day(3));
-  phone.grade(card("吃").id, "knew", day(4));
+  phone.grade(card("吃").id, "good", day(4));
   const both = agree(phone, laptop);
   assert.deepEqual(both.get(card("銀行").id)!.topics, ["work & money"]);
   assert.deepEqual(both.get(card("銀行").id)!.partsOfSpeech, ["noun", "verb"]);
   assert.equal(both.words().length, 3);
-  assert.equal(both.get(card("吃").id)!.review!.streak, 1);
+  assert.equal(both.get(card("吃").id)!.review!.reps, 1);
 });
 
 test("a word removed on one device goes from the other, and stays gone", () => {

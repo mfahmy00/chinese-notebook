@@ -1,4 +1,5 @@
 import type { Card } from "../src/dictionary.ts";
+import { gapLabel, type Grade, GRADES, type Reviewed, schedule } from "../src/review.ts";
 import { speak } from "./voice.ts";
 
 export type Child = Node | string | null | false | undefined;
@@ -66,3 +67,16 @@ export function characters(card: Card, show: "all" | "characters" | "nothing" = 
       h("span", { class: "pinyin" }, show === "all" ? spelled : "\u00a0"));
   }));
 }
+
+const ANSWERS: Record<Grade, [string, string]> = {
+  again: ["Again", "I forgot it"], hard: ["Hard", "I remembered, but it took effort"], good: ["Good", "I remembered it"], easy: ["Easy", "I knew it at once"],
+};
+/** Anki's four answers, each with the time until the word comes back. The suggested one is filled in, and Enter chooses it. */
+export const gradeButtons = (card: Card, word: Reviewed, grade: (g: Grade) => void, suggested: Grade = "good") => {
+  const now = new Date();
+  return h("div", { class: "grades four" }, ...GRADES.map((g, i) =>
+    h("button", { type: "button", class: g === suggested ? "main" : "", title: ANSWERS[g][1], "data-key": String(i + 1), "data-focus": g === suggested, click: () => grade(g) },
+      ANSWERS[g][0], h("small", {}, gapLabel(schedule(card.id, word, g, now), now)))));
+};
+/** Said below a new word's question only. Choosing Hard for a forgotten word is the mistake that spoils the timing most. */
+export const gradeHint = (word: Reviewed) => !word.review && h("p", { class: "quiet hint" }, "Then say how it went. If you forgot, choose Again, even if it was close. Hard means you remembered.");

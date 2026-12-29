@@ -1,11 +1,11 @@
 // The Today page, with the word of the day and today's review, and the separate Flashcards section.
 import { type Card, LEVELS } from "../src/dictionary.ts";
 import type { Notebook } from "../src/notebook.ts";
-import { deckProgress, type Grade, pickCards, scheduleCard, whenDue } from "../src/review.ts";
+import { deckProgress, type Grade, leftOver, lineUp, pickCards, whenDue } from "../src/review.ts";
 import { changed } from "./account.ts";
 import { aiSettings } from "./ai.ts";
 import { examplesFor } from "./examples.ts";
-import { characters, type Child, h, playButtons, wordLink } from "./parts.ts";
+import { characters, type Child, gradeButtons, gradeHint, h, playButtons, wordLink } from "./parts.ts";
 import { prefs, setPrefs } from "./prefs.ts";
 import type { Jobs } from "./worker.ts";
 
@@ -143,7 +143,7 @@ function finished(host: StudyHost, { level, total, forgotten }: Session): Child[
   const more = pickCards(decks![level - 1], (id) => host.notebook().progress(id), new Date(), 1).length > 0;
   return [
     h("h1", {}, missed.length ? `${total - missed.length} of ${total} remembered first time` : "You remembered every one."),
-    missed.length > 0 && h("p", {}, "You'll see these again tomorrow:"),
+    missed.length > 0 && h("p", {}, "These slipped, so they come back soonest:"),
     missed.length > 0 && h("div", { class: "chips" }, ...missed.map((c) => h("span", { class: "chip han" }, `${c.traditional} ${c.pinyin}`))),
     unsaved.length > 0 && h("p", { class: "play" }, h("button", { type: "button", class: "link", click: () => {
       // Dated to its last answer. A later date would count as looking it up again, and bring it straight back.
@@ -170,33 +170,29 @@ export function cardsView(host: StudyHost): Child[] {
   }
   if (!current.queue.length) return finished(host, current);
 
+  const progress = (c: Card) => host.notebook().progress(c.id);
   const [card] = current.queue;
   const grade = (g: Grade) => {
-    current.queue.shift();
-    if (g === "forgot") {
-      current.forgotten.set(card.id, card);
-      current.queue.push(card);
-    }
+    if (g === "again") current.forgotten.set(card.id, card);
     current.shown = false;
-    host.notebook().study(card.id, g);
+    const now = new Date();
+    // A word still being learned stays in the round until its steps are done.
+    if (host.notebook().study(card.id, g, now).interval) current.queue.shift();
+    current.queue = lineUp(current.queue, progress, now);
     host.save();
     host.redraw();
     scrollTo(0, 0);
   };
-  const gradeButton = (g: Grade, label: string, key: string, main = false) =>
-    h("button", { type: "button", class: main ? "main" : "", "data-key": key, "data-focus": main, click: () => grade(g) }, label,
-      h("small", {}, g === "forgot" ? "again soon" : whenDue(scheduleCard(host.notebook().progress(card.id), g, new Date()).due, new Date())));
   const turn = () => { current.shown = true; host.redraw(); scrollTo(0, 0); };
   return [
-    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${current.queue.length} to go`), h("a", { href: FLASHCARDS }, "Stop here")),
+    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${leftOver(current.queue.map(progress))}`), h("a", { href: FLASHCARDS }, "Stop here")),
     // The whole card can be tapped, like turning over a paper one. The button does the same for keyboards and screen readers.
     h("article", { class: `word-page flashcard${current.shown ? "" : " face-down"}`, click: current.shown ? undefined : turn },
       characters(card, current.shown ? "all" : "characters"),
       ...(current.shown
         ? [playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
             examplesFor(host, card, h("p", { class: "quiet" }, aiSettings() ? "None for this word yet. Add it to your notebook and AI can write some there." : "None for this word yet.")),
-            h("div", { class: "grades" },
-            gradeButton("forgot", "Forgot", "1"), gradeButton("almost", "Almost", "2"), gradeButton("knew", "Knew it", "3", true))]
-        : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over"))])),
+            gradeButtons(card, progress(card), grade)]
+        : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over")), gradeHint(progress(card))])),
   ];
 }

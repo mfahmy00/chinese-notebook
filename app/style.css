@@ -223,6 +223,11 @@ summary { min-height: 1.75rem; }
 .grades .main { background: var(--blue); color: var(--on-blue); }
 .grades small { display: block; }
 .grades .main small { color: inherit; }
+/* Anki's four answers, always side by side so each stays in the same place. */
+.four { display: grid; grid-template-columns: repeat(4, 1fr); }
+.four button { padding-inline: .15rem; line-height: 1.25; }
+.four small { font-size: .8rem; }
+.hint { margin: 1rem 0 0; font-size: .9rem; }
 .word-page .play .action { background: transparent; color: var(--blue); border: 2px solid var(--blue); }
 
 .title { margin-top: .25rem; font-size: 1.15rem; }

@@ -87,7 +87,7 @@ The app opens with only a search box, in the middle of the screen. The menu lead
 
 **Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook. Tapping a sentence takes it apart word by word, and each word can be added too.
 
-- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Ten at a time: those due for review, then new ones. A card you know at first sight comes back in 8 days, any other the next day, and after that they follow the same growing gaps as reviews.
+- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Ten at a time: those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
 - **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
 
 ## The notebook page
@@ -96,12 +96,16 @@ Every saved word in one place. Choose a topic, a linguistic use, or both: "food 
 
 ## How reviews work
 
-- A remembered word comes back after 1 day, then 3, then about 8, 20 and so on, up to a year. A word you often forget gets shorter gaps.
-- A forgotten word is asked again in the same quiz and starts over at 1 day.
+- **The timing is Anki's.** Flashcards and quizzes both use FSRS, the scheduler Anki uses now, through its open-source library `ts-fsrs` (MIT license), with Anki's standard settings. For each word it estimates how hard it is for you and how long you'll remember it, and brings it back when the chance of remembering drops to 90%.
+- **Four answers:** Again (forgot), Hard (remembered with effort), Good, Easy. Each shows when the word would come back.
+- A new word comes back within the same round after 1 and 10 minutes before its first real gap of a day or more. A forgotten word does so after 10 minutes. When nothing else is left there is no waiting.
+- Longer gaps vary by a few days, so words learned together don't all return together. A word's gap is the same on every device.
+- Progress from before was carried over with the formula Anki uses for its own older cards. Each word stayed due when it was.
+- A typed answer suggests one of the four, and you can choose another.
 - **Looking a saved word up again counts as a sign you forgot it**, so it goes back into the quiz. The words you look up most are asked first.
 - Questions take turns. Reading: see the characters, recall the sound and meaning. Writing: see the English, type the Chinese in characters, pinyin or bopomofo.
-- A right sound with a wrong tone is pointed out, and the word comes back sooner. If you type no tones it counts as right, with a reminder.
-- Ten words at a time. Each topic can also be quizzed on its own. Extra practice never makes a gap longer.
+- A right sound with a wrong tone is pointed out, and Hard is suggested. If you type no tones it counts as right, with a reminder.
+- Ten words at a time. Each topic can also be quizzed on its own. Extra practice on the same day hardly changes a gap.
 
 ## On the iPhone Home Screen
 
@@ -128,9 +132,9 @@ Built. `npm test` checks the functions. `npm run test:screen` uses the finished 
 | `related` | Connects a word to ones you know | `src/notebook.ts` | 電話 finds 電腦 but not 火車 |
 | `save`, `load` | Keep the notebook between visits | `src/notebook.ts` | Everything survives a save and reopen |
 | `merge` | Restores a backup | `src/notebook.ts` | Nothing lost, repeated or overwritten |
-| `schedule` | Decides when a word comes back | `src/review.ts` | Gaps grow, shrink and stop at a year; cramming can't stretch them |
+| `schedule` | Decides when a word comes back | `src/review.ts` | 480 answers agree with the official Python version of FSRS; cramming can't stretch a gap; older progress carries over |
 | `decks`, `wordOfTheDay` | List each level's words, and choose one for the day | `src/dictionary.ts` | No word comes twice |
-| `pickCards`, `scheduleCard` | Choose flashcards and when they return | `src/review.ts` | Due cards come before new ones |
+| `pickCards`, `lineUp` | Choose flashcards and their order | `src/review.ts` | Due cards come before new ones; words being learned return when their minutes are up |
 | `pickForQuiz`, `questionFor` | Choose the words and the kind of question | `src/review.ts` | Due and most looked-up words come first |
 | `checkAnswer` | Marks a typed answer | `src/review.ts` | Every way of typing is accepted; tones, ü and Taiwan readings are handled |
 | `speechFor`, `pickVoices` | Prepare audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings; never a Cantonese voice |

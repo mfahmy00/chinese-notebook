@@ -73,20 +73,26 @@ test("flashcards hide the answer until turned, and progress is kept", async () =
   assert.equal(await face(), first.traditional);
   assert.equal((await app.page.locator(".flashcard .pinyin").allInnerTexts()).join("").trim(), "");
   assert.equal(await app.page.locator(".flashcard .meanings, .flashcard .bopomofo i").count(), 0);
+  await app.page.getByText("If you forgot, choose Again").waitFor();
   // Tapping anywhere on the card turns it.
   await app.page.locator(".flashcard .box").first().click();
   await app.page.locator(".flashcard").getByText(first.pinyin, { exact: true }).waitFor();
-  await button("Forgot").click();
+  assert.deepEqual((await app.page.locator(".grades small").allInnerTexts()).slice(0, 3), ["1 min", "6 min", "10 min"]);
+  await button("Again").click();
+  await app.page.getByText("9 new · 1 learning").waitFor();
   for (let i = 0; i < 9; i++) {
     await app.page.keyboard.press("Enter");
-    await button("Knew it").waitFor();
-    await app.page.keyboard.press("3");
+    await button("Easy").waitFor();
+    await app.page.keyboard.press("4");
   }
-  // The forgotten one comes back at the end.
-  await app.page.getByText("1 to go").waitFor();
-  assert.equal(await face(), first.traditional);
-  await button("Turn over").click();
-  await button("Knew it").click();
+  // The forgotten one comes back at the end, and stays until its steps are done.
+  for (let i = 0; i < 2; i++) {
+    await app.page.getByText("Level 2 · 1 learning").waitFor();
+    assert.equal(await face(), first.traditional);
+    assert.equal(await app.page.getByText("If you forgot, choose Again").count(), 0);
+    await button("Turn over").click();
+    await button("Good").click();
+  }
   await app.page.getByText("9 of 10 remembered first time").waitFor();
   assert.equal(await app.page.locator("#total").textContent(), "");
   await button("Add it to my notebook").click();
@@ -106,12 +112,12 @@ test("leaving in the middle keeps your place, and a level can be opened directly
   await app.page.goto(`${app.url}#cards=3`);
   await app.page.reload();
   await button("Turn over").click();
-  await button("Almost").click();
-  await app.page.getByText("Level 3 · 9 to go").waitFor();
+  await button("Hard").click();
+  await app.page.getByText("Level 3 · 9 new · 1 learning").waitFor();
   await app.page.getByText("Stop here").click();
-  await level(3).getByText("Continue").waitFor();
+  await level(3).getByText("1 to review").waitFor();
   await level(3).click();
-  await app.page.getByText("Level 3 · 9 to go").waitFor();
+  await app.page.getByText("Level 3 · 9 new · 1 learning").waitFor();
 });
 
 test("nothing on the new pages runs off a small phone, and a turned card shows its word", async () => {
@@ -126,8 +132,10 @@ test("nothing on the new pages runs off a small phone, and a turned card shows i
   assert.ok(await fits());
   await level(1).click();
   await button("Turn over").click();
-  await button("Knew it").waitFor();
+  await button("Good").waitFor();
   assert.ok(await fits());
+  // The four answers stay side by side.
+  assert.equal(new Set(await app.page.locator(".grades button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().top))).size, 1);
   const top = (await app.page.locator(".flashcard .box").first().boundingBox())!.y;
   const header = (await app.page.locator("header").boundingBox())!;
   assert.ok(top >= header.y + header.height);
@@ -171,8 +179,8 @@ test("a turned card has the definition, example sentences and a way into the not
   await card.getByText("Open in my notebook").click();
   await app.page.locator(".word-page .examples li").first().waitFor();
   await app.page.getByText("← Flashcards").click();
-  await button("Knew it").click();
-  await app.page.getByText("9 to go").waitFor();
+  await button("Easy").click();
+  await app.page.getByText("Level 2 · 9 new").waitFor();
   assert.deepEqual(app.errors, []);
 });
 
@@ -223,8 +231,8 @@ test("tapping a sentence takes it apart, and any word of it can be added to the 
   await sentence.click();
   assert.equal(await pieces.count(), 0);
   // The card is still the same one, turned over.
-  await app.page.getByText("10 to go").waitFor();
-  await button("Knew it").waitFor();
+  await app.page.getByText("10 new").waitFor();
+  await button("Good").waitFor();
   assert.deepEqual(app.errors, []);
 });
 

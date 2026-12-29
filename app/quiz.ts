@@ -1,6 +1,6 @@
 import type { Notebook, SavedWord } from "../src/notebook.ts";
-import { checkAnswer, cluesFor, type Grade, pickForQuiz, questionFor, schedule, type Verdict, whenDue } from "../src/review.ts";
-import { characters, type Child, h, playButtons, wordLink } from "./parts.ts";
+import { checkAnswer, cluesFor, type Grade, leftOver, lineUp, pickForQuiz, questionFor, type Verdict } from "../src/review.ts";
+import { characters, type Child, gradeButtons, gradeHint, h, playButtons, wordLink } from "./parts.ts";
 
 export const QUIZ_SIZE = 10;
 const PAGE = "#review";
@@ -8,7 +8,7 @@ const PAGE = "#review";
 type Host = { notebook: () => Notebook; save: () => void; redraw: () => void };
 
 type Quiz = {
-  /** Words still to answer. A forgotten word goes to the back and is asked again. */
+  /** Words still to answer. A word being learned stays until its steps are done. */
   queue: string[];
   total: number;
   forgotten: Set<string>;
@@ -35,7 +35,7 @@ function finished(host: Host, done: Quiz): Child[] {
   const missed = [...done.forgotten].map((id) => host.notebook().get(id)).filter((w) => w !== undefined);
   return [
     h("h1", {}, missed.length ? `${done.total - missed.length} of ${done.total} remembered first time` : "You remembered every one."),
-    missed.length > 0 && h("p", {}, "You'll see these again tomorrow:"),
+    missed.length > 0 && h("p", {}, "These slipped, so they come back soonest:"),
     missed.length > 0 && h("div", { class: "chips" }, ...missed.map((w) =>
       h("a", { class: "chip han", href: wordLink(w.card.id) }, `${w.card.traditional} ${w.card.pinyin}`))),
     h("div", { class: "play" },
@@ -68,6 +68,7 @@ export function quizView(host: Host): Child[] {
 
   const word = notebook.get(current.queue[0])!;
   const { card } = word;
+  const progress = (id: string) => notebook.progress(id);
   const kind = questionFor(word);
 
   const reveal = (typed: string) => {
@@ -75,24 +76,17 @@ export function quizView(host: Host): Child[] {
     host.redraw();
   };
   const grade = (g: Grade) => {
-    current.queue.shift();
-    if (g === "forgot") {
-      current.forgotten.add(card.id);
-      current.queue.push(card.id);
-    }
+    if (g === "again") current.forgotten.add(card.id);
     current.answer = null;
-    notebook.grade(card.id, g);
+    const now = new Date();
+    if (notebook.grade(card.id, g, now).review!.interval) current.queue.shift();
+    current.queue = lineUp(current.queue, progress, now);
     host.save();
     host.redraw();
   };
-  const gradeButton = (g: Grade, label: string, key: string, main = false) => {
-    const next = whenDue(schedule(word, g, new Date()).due, new Date());
-    return h("button", { type: "button", class: main ? "main" : "", "data-key": key, "data-focus": main || undefined, click: () => grade(g) },
-      label, h("small", {}, g === "forgot" ? "again in this quiz" : next));
-  };
 
   const top = h("div", { class: "quiz-top" },
-    h("span", { class: "quiet" }, `${current.queue.length} to go`), h("a", { href: "#today" }, "Stop here"));
+    h("span", { class: "quiet" }, leftOver(current.queue.map(progress))), h("a", { href: "#today" }, "Stop here"));
   const meanings = h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));
 
   if (kind === "read") {
@@ -100,9 +94,8 @@ export function quizView(host: Host): Child[] {
       h("p", { class: "clue" }, "How do you say it, and what does it mean?"),
       characters(card, current.answer ? "all" : "characters"),
       ...(current.answer
-        ? [playButtons(card), meanings, h("div", { class: "grades" },
-            gradeButton("forgot", "Forgot", "1"), gradeButton("almost", "Almost", "2"), gradeButton("knew", "Knew it", "3", true))]
-        : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true, click: () => reveal("") }, "Show answer"))]))];
+        ? [playButtons(card), meanings, gradeButtons(card, progress(card.id), grade)]
+        : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true, click: () => reveal("") }, "Show answer")), gradeHint(progress(card.id))]))];
   }
 
   const clue = h("p", { class: "clue" }, cluesFor(card).join("; "));
@@ -125,14 +118,11 @@ export function quizView(host: Host): Child[] {
     tones: `Right sound, wrong tone. You typed “${typed.trim()}”.`,
     wrong: typed.trim() ? `Not this time. You typed “${typed.trim()}”.` : "Here it is.",
   };
-  const earned: Grade = verdict === "wrong" ? "forgot" : verdict === "tones" ? "almost" : "knew";
-  const slipped = earned !== "knew";
+  // Suggested from what was typed, but the person knows best: a slip of the finger isn't a forgotten word.
+  const suggested: Grade = verdict === "wrong" ? "again" : verdict === "tones" ? "hard" : "good";
   return [top, h("article", { class: "word-page" }, clue, characters(card),
-    h("p", { class: `verdict ${slipped ? "bad" : "good"}`, role: "status" }, message[verdict]),
-    playButtons(card), meanings,
-    h("div", { class: "grades" },
-      slipped && typed.trim() && gradeButton("knew", "Count it as right", "2"),
-      gradeButton(earned, "Next", "1", true)))];
+    h("p", { class: `verdict ${suggested === "good" ? "good" : "bad"}`, role: "status" }, message[verdict]),
+    playButtons(card), meanings, gradeButtons(card, progress(card.id), grade, suggested))];
 }
 
 /** Number keys choose a grade, so quizzes and flashcards can be done without the mouse. */

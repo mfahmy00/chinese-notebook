@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
 import { Notebook } from "../src/notebook.ts";
+import { type Grade, schedule } from "../src/review.ts";
 import { openApp } from "./browser.ts";
 
 const app = openApp(4518);
@@ -37,10 +38,10 @@ test("a reading question hides the sound and meaning until asked", async () => {
   await button("Show answer").click();
   assert.match(await shown(), /háng/);
   assert.match(await shown(), /bank/);
-  await button("Knew it").click();
+  await button("Easy").click();
   await app.page.getByText("You remembered every one.").waitFor();
   await app.page.getByText("Back to Today").click();
-  await app.page.getByText("More to review tomorrow.").waitFor();
+  await app.page.getByText(/More to review in \d+ days/).waitFor();
   assert.deepEqual(app.errors, []);
 });
 
@@ -49,24 +50,26 @@ test("a forgotten word comes back in the same quiz and is listed at the end", as
   await button("Start review").click();
   const first = await app.page.locator(".box").allInnerTexts().then((t) => t.join(""));
   await button("Show answer").click();
-  await button("Forgot").click();
-  for (let i = 0; i < 2; i++) {
-    await button("Show answer").click();
-    await button("Knew it").click();
-  }
+  await button("Again").click();
+  await button("Show answer").click();
+  await button("Easy").click();
+  assert.equal(await app.page.locator(".box").allInnerTexts().then((t) => t.join("")), first);
+  await button("Show answer").click();
+  await button("Easy").click();
   await app.page.getByText("1 of 2 remembered first time").waitFor();
   assert.ok((await shown()).includes(first));
 });
 
 const readyToWrite = () => {
   const notebook = words("電話");
-  notebook.grade(card("電話").id, "knew", day(1));
+  for (const hour of [9, 10]) notebook.grade(card("電話").id, "good", day(1, hour));
+  notebook.grade(card("電話").id, "good", day(3));
   return notebook;
 };
 
 test("nothing on a wide screen gives the answer away", async () => {
   await app.page.setViewportSize({ width: 1280, height: 800 });
-  await begin(readyToWrite(), day(2));
+  await begin(readyToWrite(), day(20));
   await app.page.getByRole("searchbox").fill("dian4hua4");
   await app.page.locator(".result", { hasText: "電話" }).first().waitFor();
   await button("Start review").waitFor({ state: "detached" });
@@ -80,7 +83,7 @@ test("nothing on a wide screen gives the answer away", async () => {
 });
 
 test("the next day you type the word, and the page doesn't give it away", async () => {
-  await begin(readyToWrite(), day(2));
+  await begin(readyToWrite(), day(20));
   await button("Start review").click();
   await answer().waitFor();
   assert.match(await shown(), /telephone/);
@@ -88,29 +91,36 @@ test("the next day you type the word, and the page doesn't give it away", async 
   await answer().fill("dian4 hua4");
   await answer().press("Enter");
   await app.page.getByText("Right!").waitFor();
-  await button("Next").click();
-  assert.equal((await saved("電話")).review!.interval, 3);
+  assert.match(await app.page.locator(".grades .main").innerText(), /^Good/);
+  await app.page.keyboard.press("Enter");
+  await app.page.getByText("You remembered every one.").waitFor();
+  assert.ok((await saved("電話")).review!.interval > 20);
 });
 
 test("a wrong tone is noticed and brings the word back sooner", async () => {
-  await begin(readyToWrite(), day(2));
+  await begin(readyToWrite(), day(20));
   await button("Start review").click();
   await answer().fill("dian4 hua2");
   await button("Check").click();
   await app.page.getByText("Right sound, wrong tone").waitFor();
-  await button("Next").click();
-  assert.equal((await saved("電話")).review!.interval, 2);
+  assert.match(await app.page.locator(".grades .main").innerText(), /^Hard/);
+  const [hard, good] = (["hard", "good"] as Grade[]).map((g) => schedule(card("電話").id, readyToWrite().get(card("電話").id)!, g, day(20)).interval);
+  await button("Hard").click();
+  await app.page.getByText("You remembered every one.").waitFor();
+  assert.equal((await saved("電話")).review!.interval, hard);
+  assert.ok(hard < good);
 });
 
 test("a wrong answer can be overruled when you know better", async () => {
-  await begin(readyToWrite(), day(2));
+  await begin(readyToWrite(), day(20));
   await button("Start review").click();
   await answer().fill("shouji");
   await button("Check").click();
   await app.page.getByText("Not this time").waitFor();
-  await button("Count it as right").click();
+  assert.match(await app.page.locator(".grades .main").innerText(), /^Again/);
+  await button("Good").click();
   await app.page.getByText("You remembered every one.").waitFor();
-  assert.equal((await saved("電話")).review!.forgotten, 0);
+  assert.equal((await saved("電話")).review!.lapses, 0);
 });
 
 test("a quiz can be done with the keyboard alone", async () => {
@@ -118,15 +128,15 @@ test("a quiz can be done with the keyboard alone", async () => {
   await button("Start review").click();
   await button("Show answer").waitFor();
   await app.page.keyboard.press("Enter");
-  await button("Knew it").waitFor();
-  await app.page.keyboard.press("2");
+  await button("Good").waitFor();
+  await app.page.keyboard.press("4");
   await app.page.getByText("You remembered every one.").waitFor();
 });
 
 test("looking a word up again puts it back in the quiz", async () => {
-  await begin(readyToWrite(), day(1));
+  await begin(readyToWrite(), day(3, 13));
   await app.page.getByText("You're done for today.").waitFor();
-  await app.page.clock.setFixedTime(day(1, 13));
+  await app.page.clock.setFixedTime(day(3, 14));
   await app.page.getByRole("searchbox").fill("telephone");
   await app.page.locator(".result", { hasText: "電話" }).first().click();
   await app.page.locator("#to-today").click();
@@ -136,11 +146,12 @@ test("looking a word up again puts it back in the quiz", async () => {
 test("one topic can be quizzed on its own, even before it's due", async () => {
   const notebook = words("銀行", "吃");
   notebook.categorize(card("吃").id, { topics: ["food & drink"] });
-  notebook.grade(card("吃").id, "knew", day(1));
+  for (const hour of [9, 10]) notebook.grade(card("吃").id, "good", day(1, hour));
+  notebook.grade(card("吃").id, "good", day(1, 11));
   await begin(notebook, day(1));
   await app.page.goto(`${app.url}#notebook?topic=food+%26+drink`);
   await button("Quiz these").click();
-  await app.page.getByText("1 to go").waitFor();
+  await app.page.getByText("1 to review").waitFor();
   assert.match(await shown(), /to eat/);
 });
 
@@ -148,7 +159,7 @@ test("a typed answer survives the dictionary finishing loading", async () => {
   let release = () => {};
   const held = new Promise<void>((done) => { release = done; });
   await app.page.route("**/dictionary.txt", async (route) => { await held; await route.continue(); });
-  await begin(readyToWrite(), day(2));
+  await begin(readyToWrite(), day(20));
   await button("Start review").click();
   await answer().fill("dian4");
   release();
@@ -161,7 +172,7 @@ test("stopping halfway keeps what was answered", async () => {
   await begin(words("銀行", "吃", "水"), day(1));
   await button("Start review").click();
   await button("Show answer").click();
-  await button("Knew it").click();
+  await button("Easy").click();
   await app.page.getByText("Stop here").click();
   await app.page.getByRole("heading", { name: "2 words to review" }).waitFor();
 });
@@ -175,9 +186,40 @@ test("quiz pages fit a small phone", async () => {
   assert.ok((await wide()) <= 320);
   await button("Show answer").click();
   assert.ok((await wide()) <= 320);
-  notebook.grade(card("一石二鳥").id, "knew", day(1));
-  await begin(notebook, day(2));
+  for (const hour of [9, 10, 11]) notebook.grade(card("一石二鳥").id, "good", day(1, hour));
+  await begin(notebook, day(20));
   await button("Start review").click();
   await answer().waitFor();
   assert.ok((await wide()) <= 320);
+});
+
+test("a new word is asked twice before it is done: first read, then written", async () => {
+  await begin(words("銀行"), day(1));
+  await button("Start review").click();
+  await button("Show answer").click();
+  assert.deepEqual((await app.page.locator(".grades small").allInnerTexts()).slice(0, 3), ["1 min", "6 min", "10 min"]);
+  await button("Good").click();
+  await app.page.getByText("1 learning").waitFor();
+  await answer().fill("yin2 hang2");
+  await answer().press("Enter");
+  await button("Good").click();
+  await app.page.getByText("You remembered every one.").waitFor();
+  assert.equal((await saved("銀行")).review!.interval, 2);
+});
+
+test("a notebook from before Anki's scheduler opens with its progress", async () => {
+  const review = { due: day(9, 4).toISOString(), last: day(1).toISOString(), interval: 8, ease: 2.5, streak: 3, forgotten: 0 };
+  await app.page.clock.setFixedTime(day(10));
+  await app.page.evaluate((saved) => localStorage.setItem("chinese-notebook", saved), JSON.stringify({ version: 1, words: [{ card: card("電話"), topics: [], partsOfSpeech: [], searches: [{ query: "x", at: day(1).toISOString() }], review }], studied: { [card("銀行").id]: [day(1).getTime() / 1000, 8, 2.5, 3, 0] } }));
+  await app.page.goto(`${app.url}#today`);
+  await app.page.reload();
+  await button("Start review").click();
+  await answer().fill("dian4 hua4");
+  await answer().press("Enter");
+  await button("Good").click();
+  await app.page.getByText("You remembered every one.").waitFor();
+  assert.ok((await saved("電話")).review!.interval > 15);
+  await app.page.locator("#to-cards").click();
+  await app.page.locator(".levels a").nth(1).getByText("1 to review").waitFor();
+  assert.deepEqual(app.errors, []);
 });

@@ -105,7 +105,7 @@ test("Quiz these asks only the words being shown", async () => {
   await category("travel & transport").click();
   await app.page.getByRole("heading", { name: "travel & transport 2" }).waitFor();
   await app.page.getByRole("button", { name: "Quiz these" }).click();
-  await app.page.getByText("2 to go").waitFor();
+  await app.page.getByText("2 new").waitFor();
 });
 
 test("searching from the notebook page shows results", async () => {

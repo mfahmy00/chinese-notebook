@@ -44,46 +44,52 @@ test("cards due for review come before new ones, and a forgotten card returns so
   const notebook = new Notebook();
   const next = (at: Date) => pickCards([a, b, c, d], (id) => notebook.progress(id), at, 10);
   assert.deepEqual(next(day(1)), [a, b, c, d]);
-  // Known at first sight: about a week. Almost: tomorrow.
-  notebook.study(a, "knew", day(1));
-  notebook.study(b, "almost", day(1));
-  notebook.study(c, "forgot", day(1));
+  // Known at first sight: about a week. Forgotten, or just met: still being learned.
+  notebook.study(a, "easy", day(1));
+  notebook.study(b, "good", day(1));
+  notebook.study(b, "good", day(1));
+  notebook.study(c, "again", day(1));
   assert.deepEqual(next(day(1, 13)), [c, d]);
-  notebook.study(c, "knew", day(1));
-  assert.deepEqual(next(day(1, 13)), [d]);
-  assert.deepEqual(next(day(2)), [b, c, d]);
-  assert.deepEqual(next(day(9)), [b, c, a, d]);
-  assert.deepEqual(deckProgress([a, b, c, d], (id) => notebook.progress(id), day(2)), { seen: 3, learned: 2, due: 2, next: notebook.progress(b).review!.due });
+  notebook.study(c, "good", day(1, 13));
+  assert.deepEqual(next(day(1, 14)), [c, d]);
+  notebook.study(c, "good", day(1, 14));
+  assert.deepEqual(next(day(1, 15)), [d]);
+  const waited = (id: string) => notebook.progress(id).review!.due;
+  const line = next(day(15));
+  assert.equal(line.at(-1), d);
+  assert.deepEqual(line.slice(0, 3).map(waited), [a, b, c].map(waited).sort());
+  const { seen, learned, due } = deckProgress([a, b, c, d], (id) => notebook.progress(id), day(2, 5));
+  assert.deepEqual([seen, learned, due <= 1], [3, 3, true]);
 });
 
 test("flashcards don't fill the notebook, but a word in both is known in both", () => {
   const notebook = new Notebook();
   const { id } = card("銀行");
-  notebook.study(id, "knew", day(1));
+  notebook.study(id, "easy", day(1));
   assert.equal(notebook.words().length, 0);
   // Looking up a word you had learned is a sign you forgot it, so it is due again.
   notebook.record("bank", card("銀行"), day(2));
-  assert.equal(notebook.get(id)!.review!.streak, 3);
+  assert.equal(notebook.get(id)!.review!.state, "review");
   assert.deepEqual(pickCards([id], (x) => notebook.progress(x), day(2, 13), 5), [id]);
-  notebook.study(id, "knew", day(3));
+  notebook.study(id, "good", day(3));
   assert.equal(notebook.get(id)!.review!.last, day(3).toISOString());
-  notebook.grade(id, "forgot", day(4));
-  assert.equal(notebook.progress(id).review!.streak, 0);
+  notebook.grade(id, "again", day(4));
+  assert.equal(notebook.progress(id).review!.state, "relearning");
 });
 
 test("flashcard progress is saved, and two devices agree on it", () => {
   const phone = new Notebook();
-  phone.study(a, "knew", day(1));
-  phone.study(b, "forgot", day(1));
+  phone.study(a, "easy", day(1));
+  phone.study(b, "again", day(1));
   const laptop = Notebook.load(phone.save());
   assert.equal(laptop.save(), phone.save());
   assert.deepEqual(laptop.progress(a), phone.progress(a));
-  laptop.study(b, "knew", day(2));
-  phone.study(c, "almost", day(2));
+  laptop.study(b, "good", day(2));
+  phone.study(c, "hard", day(2));
   const other = Notebook.load(laptop.save());
   laptop.merge(phone);
   phone.merge(other);
   assert.equal(laptop.fingerprint(), phone.fingerprint());
-  assert.equal(phone.progress(b).review!.streak, 1);
+  assert.equal(phone.progress(b).review!.reps, 2);
   assert.ok(phone.progress(c).review);
 });
