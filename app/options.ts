@@ -3,6 +3,7 @@ import type { Notebook } from "../src/notebook.ts";
 import type { Allowance } from "../src/review.ts";
 import { changed } from "./account.ts";
 import { type Child, h } from "./parts.ts";
+import { reminderOptions } from "./reminder.ts";
 import { NO_LIMIT, prefs, setStudy, STUDY, type Study } from "./prefs.ts";
 
 const PAGE = "#options";
@@ -62,7 +63,7 @@ const LABELS: { [K in keyof Study]: (choice: Study[K]) => string } = {
   retention: (r) => ({ 0.8: "80%: about a quarter fewer reviews", 0.85: "85%: slightly fewer reviews", 0.9: "90%: Anki's standard", 0.95: "95%: about half again as many reviews" })[r]!,
 };
 
-export function optionsView(back: string, redraw: () => void): Child[] {
+export function optionsView(notebook: () => Notebook, back: string, redraw: () => void): Child[] {
   const study = prefs().study;
   const choose = <K extends keyof Study>(name: K, label: string, note?: string) => {
     const { choices } = STUDY[name];
@@ -81,6 +82,7 @@ export function optionsView(back: string, redraw: () => void): Child[] {
     h("article", { class: "word-page options" },
       h("h1", {}, "Study options"),
       h("p", { class: "quiet" }, "These apply to flashcards and quizzes, and are saved as you choose."),
+      ...reminderOptions(notebook, redraw),
       group("Daily limits",
         choose("fresh", "New words a day", "Each new word comes back several times in its first weeks, so even 10 a day can grow to 50 or more reviews a day within a few months."),
         choose("reviews", "Reviews a day", "Flashcards and your notebook each get these amounts. Your own words from “Quiz these” are never held back.")),

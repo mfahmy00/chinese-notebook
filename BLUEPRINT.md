@@ -126,6 +126,17 @@ One page (`app/options.ts`), reached from Flashcards and Today. The choices foll
 - **A word has one schedule**, whichever side it is asked from.
 - **Undo** takes answers back one by one within a round, with a link or the Z key. The notebook remembers which answers were taken back for two months, because another device may already have one and would otherwise bring it back.
 
+## Study reminder
+
+A daily notification, turned on under Study options for each device, at a time the person picks.
+
+- `server/remind.ts` runs every five minutes on Cloudflare and wakes the devices whose time has come, through the push service of their browser (Apple, Google, Mozilla or Microsoft). No account is needed, and no setup: the site makes its own signing keys the first time and keeps them in its database.
+- **The message it sends is empty.** The app leaves a note on the device with how many words come due when, and the reminder counts from that. The server knows only the device's address, its time and time zone, and when it last heard that something was studied.
+- It stays quiet on a day when something was already studied on that device, or on another one once this device has synced.
+- On an iPhone it works only in the Home Screen app (iOS 16.4 or later), which the page explains.
+- Signing out turns it off. A device that no longer answers is forgotten.
+- Up to 40 reminders go out in each run, because of the free plan's limits. The rest follow five minutes later.
+
 ## On the iPhone Home Screen
 
 The site can be added to the Home Screen, where it has its own icon, opens full screen and works without a connection after the first visit. It has to be served over https, which web hosts do by default.

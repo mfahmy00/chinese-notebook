@@ -27,6 +27,10 @@ const TABLES = [
   "CREATE TRIGGER IF NOT EXISTS people_gone AFTER DELETE ON people BEGIN DELETE FROM pictures WHERE person = OLD.id; DELETE FROM sessions WHERE person = OLD.id; END",
   // How many characters were sent to Google each day, to translate and to speak ("voice" and the day), so the free amount is never passed.
   "CREATE TABLE IF NOT EXISTS translated (day TEXT PRIMARY KEY, characters INTEGER NOT NULL)",
+  // Devices to remind, by the address their browser gave them. Nothing ties them to an account. Times are in milliseconds.
+  "CREATE TABLE IF NOT EXISTS reminders (endpoint TEXT PRIMARY KEY, time TEXT NOT NULL, zone TEXT NOT NULL, next INTEGER NOT NULL, studied INTEGER NOT NULL DEFAULT 0)",
+  "CREATE INDEX IF NOT EXISTS reminders_next ON reminders (next)",
+  "CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK (id = 1), public TEXT NOT NULL, private TEXT NOT NULL, site TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL)",
 ];
 async function makeTables(db: Database): Promise<void> {

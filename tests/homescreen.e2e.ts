@@ -1,23 +1,37 @@
 // The app as installed on a phone: offline use, updates, and backups on an iPhone. Run with: npm run test:screen
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createECDH, createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { type Browser, chromium, devices, type Page } from "playwright";
+import { loadDictionary } from "../src/load.ts";
 import { Notebook } from "../src/notebook.ts";
 
 const dist = new URL("../dist", import.meta.url).pathname;
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+
+/** A real public key, as the server would give it. */
+const PUSH_KEY = createECDH("prime256v1").generateKeys("base64url");
 
 /** A plain web host serving a copy of the built app from a subfolder, which can be changed or shut down. */
 async function host() {
   const folder = mkdtempSync(join(tmpdir(), "notebook-"));
   cpSync(dist, folder, { recursive: true });
   const requests: string[] = [];
+  /** What the app asked of the reminder service, which this stands in for. */
+  const asked: { method: string; path: string; body: any }[] = [];
   const server: Server = createServer((request, response) => {
+    if (request.url!.includes("/api/reminder")) {
+      let text = "";
+      request.on("data", (piece) => { text += piece; }).on("end", () => {
+        if (request.method !== "GET") asked.push({ method: request.method!, path: request.url!.split("/api/reminder")[1], body: JSON.parse(text) });
+        response.writeHead(200, { "content-type": "application/json" }).end(request.method === "GET" ? JSON.stringify({ key: PUSH_KEY }) : "{}");
+      });
+      return;
+    }
     const path = decodeURIComponent(request.url!.split("?")[0]).replace(/^\/app\//, "") || "index.html";
     requests.push(path);
     try {
@@ -37,11 +51,12 @@ async function host() {
     server.closeAllConnections();
     await new Promise((done) => server.close(done));
   };
-  return { url: `http://localhost:${port}/app/`, folder, requests, stop, clean: async () => { await stop(); rmSync(folder, { recursive: true }); } };
+  return { url: `http://localhost:${port}/app/`, folder, requests, asked, stop, clean: async () => { await stop(); rmSync(folder, { recursive: true }); } };
 }
 
 let browser: Browser;
-before(async () => { browser = await chromium.launch(); });
+// The full browser, because the smaller one that tests normally use can't show notifications.
+before(async () => { browser = await chromium.launch({ channel: "chromium" }); });
 after(() => browser.close());
 
 /** Asks the page again and again until the answer is yes. */
@@ -232,4 +247,114 @@ test("the icons and app details a phone asks for are all there", async (t) => {
     return wrong;
   });
   assert.deepEqual(problems, []);
+});
+
+/** Browsers here can't reach a real push service, so signing up is imitated. Delivering a push and showing it are the browser's own. */
+const imitatePush = () => {
+  let current: any = null;
+  PushManager.prototype.getSubscription = async () => current;
+  PushManager.prototype.subscribe = async (options) => {
+    const { applicationServerKey } = options as { applicationServerKey: Uint8Array };
+    if (applicationServerKey.length !== 65 || !options!.userVisibleOnly) throw new Error("bad key");
+    current = { endpoint: "https://fcm.googleapis.com/fcm/send/this-device", options: { applicationServerKey: applicationServerKey.buffer }, unsubscribe: async () => { current = null; return true; } };
+    return current;
+  };
+};
+
+test("the reminder can be turned on, tested, changed and turned off", async (t) => {
+  const site = await host();
+  cleanUp(t, site.clean);
+  const context = await browser.newContext({ permissions: ["notifications"], timezoneId: "Asia/Taipei", locale: "en-US" });
+  await context.addInitScript(imitatePush);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(site.url);
+  await stored(page);
+  await lookUp(page, "bank", "銀行");
+  await page.locator("#to-today").click();
+  await page.getByText("Remind me every day").click();
+  await page.getByLabel("Time").fill("08:30");
+  await page.getByRole("button", { name: "Turn on the reminder" }).click();
+  await page.getByText("On: every day around 8:30 AM").waitFor();
+  const endpoint = "https://fcm.googleapis.com/fcm/send/this-device";
+  assert.deepEqual(site.asked, [{ method: "PUT", path: "", body: { endpoint, time: "08:30", zone: "Asia/Taipei" } }]);
+  await page.getByRole("button", { name: "Send a test now" }).click();
+  await page.getByText("Sent. It should appear").waitFor();
+  await page.getByLabel("Time").fill("20:00");
+  await page.getByRole("button", { name: "Change the time" }).click();
+  await page.getByText("On: every day around 8:00 PM").waitFor();
+  assert.deepEqual(site.asked.slice(1).map(({ method, path, body }) => [method, path, body.time]), [["POST", "/test", undefined], ["PUT", "", "20:00"]]);
+
+  // Studying tells the server once, and nothing about what was studied.
+  site.asked.length = 0;
+  await page.clock.setFixedTime(new Date(new Date().setHours(12)));
+  await page.goto(`${site.url}#cards=1`);
+  for (let i = 0; i < 2; i++) {
+    await page.getByRole("button", { name: "Turn over" }).click();
+    await page.getByRole("button", { name: "Easy" }).click();
+  }
+  for (let i = 0; i < 50 && !site.asked.length; i++) await new Promise((done) => setTimeout(done, 100));
+  assert.deepEqual(site.asked, [{ method: "POST", path: "/studied", body: { endpoint } }]);
+
+  await page.goto(`${site.url}#options`);
+  await page.getByRole("button", { name: "Turn off the reminder" }).click();
+  await page.getByRole("button", { name: "Turn on the reminder" }).waitFor();
+  assert.equal(site.asked.at(-1)!.method, "DELETE");
+  assert.deepEqual(errors, []);
+});
+
+test("a reminder says how many words are ready, even with the app closed", async (t) => {
+  const site = await host();
+  cleanUp(t, site.clean);
+  const context = await browser.newContext({ permissions: ["notifications"] });
+  await context.addInitScript(imitatePush);
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  const control = await context.newCDPSession(page);
+  let registrationId = "";
+  control.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => { registrationId = registrations[0]?.registrationId ?? registrationId; });
+  await control.send("ServiceWorker.enable");
+  await page.goto(site.url);
+  await stored(page);
+  const push = async () => {
+    await control.send("ServiceWorker.deliverPushMessage", { origin: new URL(site.url).origin, registrationId, data: "" });
+    await until(page, async () => (await (await navigator.serviceWorker.getRegistration())!.getNotifications()).length === 1);
+    return page.evaluate(async () => {
+      const [shown] = await (await navigator.serviceWorker.getRegistration())!.getNotifications();
+      const { title, body, data } = shown;
+      shown.close();
+      return { title, body, page: data.page };
+    });
+  };
+  // Nothing is known yet, but something is always shown.
+  assert.deepEqual(await push(), { title: "Time for some Chinese 加油！", body: "A few new words are waiting for you.", page: "#flashcards" });
+
+  const long = new Date(Date.now() - 40 * 86_400_000);
+  const dictionary = loadDictionary();
+  const notebook = new Notebook();
+  for (const word of ["銀行", "吃", "水"]) {
+    const card = dictionary.readings(word)[0];
+    notebook.record(word, card, long);
+    if (word !== "水") notebook.grade(card.id, "easy", long);
+  }
+  notebook.study(dictionary.decks()[4][0], "easy", new Date());
+  await page.evaluate((saved) => localStorage.setItem("chinese-notebook", saved), notebook.save());
+  await page.goto(`${site.url}#options`);
+  await page.reload();
+  await page.getByRole("button", { name: "Turn on the reminder" }).click();
+  await until(page, async () => Boolean(await (await caches.open("chinese-notebook-reminder")).match("note")));
+  assert.deepEqual(await push(), { title: "Time for some Chinese 加油！", body: "2 words are ready to review.", page: "#today" });
+});
+
+test("on an iPhone, Safari explains that reminders need the Home Screen app", async (t) => {
+  const site = await host();
+  cleanUp(t, site.clean);
+  const page = await iPhone(site.url, { homeScreen: false, share: "works" });
+  await page.addInitScript(() => { delete (window as any).PushManager; delete (window as any).Notification; });
+  await page.goto(`${site.url}#options`);
+  await page.reload();
+  await page.getByText("reminders work only in the Home Screen app").waitFor();
+  assert.equal(await page.getByRole("button", { name: "Turn on the reminder" }).count(), 0);
 });

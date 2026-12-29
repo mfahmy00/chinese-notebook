@@ -21,6 +21,7 @@ import { dueWords, heldBack, onQuizPage, quizView, startQuiz } from "./quiz.ts";
 import { cardsView, onCards, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
+import { findReminders, noteForReminder, remindersOff, stopReminders } from "./reminder.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
 import { findVoice, forgetSounds } from "./voice.ts";
 import type { Answer, FromWorker, Jobs, ToWorker } from "./worker.ts";
@@ -109,6 +110,7 @@ function save(): void {
   showSaved();
   changed();
   sort();
+  noteForReminder(() => notebook);
 }
 
 /** Empties this device: when signing out, or when what was here belongs to someone else. */
@@ -119,6 +121,7 @@ async function clearDevice(): Promise<void> {
   forgetPrefs();
   await forgetAnswers();
   await forgetSounds();
+  await stopReminders();
   // Photos kept by earlier versions, which had pictures.
   indexedDB.deleteDatabase("chinese-notebook-pictures");
   showSaved();
@@ -274,12 +277,12 @@ function reviewPanel(): Child[] {
   if (due.length) {
     return [h("h2", { class: "title" }, due.length === 1 ? "1 word to review" : `${due.length} words to review`),
       h("p", {}, "Words come back at growing gaps as you remember them, and sooner if you look them up again."),
-      start(false, due.length > round ? `Review ${round}` : "Start review"), h("p", {}, optionsLink())];
+      start(false, due.length > round ? `Review ${round}` : "Start review"), h("p", { class: "row" }, optionsLink(), remindersOff() && h("a", { href: "#options" }, "Remind me every day"))];
   }
   const held = heldBack(notebook, () => startQuiz(dueWords(notebook, round), showMain));
   if (held.length) return [h("h2", { class: "title" }, "You're done for today."), ...held];
   const next = pickForQuiz(words, now, 1, true)[0].review!.due;
-  return [h("h2", { class: "title" }, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, round === NO_LIMIT ? "Practice them all anyway" : "Practice anyway"), h("p", {}, optionsLink())];
+  return [h("h2", { class: "title" }, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, round === NO_LIMIT ? "Practice them all anyway" : "Practice anyway"), h("p", { class: "row" }, optionsLink(), remindersOff() && h("a", { href: "#options" }, "Remind me every day"))];
 }
 
 // ------------------------------------------------------------------ Word page
@@ -469,7 +472,7 @@ function showMain(): void {
   const options = onOptionsPage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : options ? optionsView(cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : options ? optionsView(() => notebook, cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
     words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
@@ -556,6 +559,7 @@ void startAccounts({
   notebook: () => notebook,
   received: () => {
     saveNotebook(notebook);
+    noteForReminder(() => notebook);
     void refreshWords();
     showSaved();
     // The Today page and notebook show the new words at once. Anything being read or typed is left alone.
@@ -565,6 +569,7 @@ void startAccounts({
 /** Checked again whenever the app is returned to, since it can stay open for days. */
 const checkGoogle = () => {
   void findVoice();
+  void findReminders().then((changed) => { if (changed && (onOptionsPage() || onTodayPage())) showMain(); });
   void findGoogle().then((changed) => {
     if (!changed) return;
     showSaved();
@@ -573,6 +578,7 @@ const checkGoogle = () => {
 };
 followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash === "#flashcards"));
 checkGoogle();
+noteForReminder(() => notebook);
 addEventListener("online", checkGoogle);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible") return;

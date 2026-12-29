@@ -247,6 +247,20 @@ export class Notebook {
     }
   }
 
+  /** How many known words come due at each moment, and whether more of them are the notebook's own. For the study reminder. */
+  upcoming(): { due: Record<string, number>; mostlyMine: boolean } {
+    const due: Record<string, number> = {};
+    const now = new Date().toISOString();
+    let [mine, others] = [0, 0];
+    for (const id of new Set([...this.#words.keys(), ...this.#studied.keys()])) {
+      const { review } = this.progress(id);
+      if (!review) continue;
+      due[review.due] = (due[review.due] ?? 0) + 1;
+      if (review.due <= now) this.#words.has(id) ? mine++ : others++;
+    }
+    return { due, mostlyMine: mine > 0 && mine >= others };
+  }
+
   /** What was done today, with flashcards or in quizzes. A word studied both ways counts where it was last answered. */
   doneToday(where: "cards" | "quizzes", now: Date): Allowance {
     const day = now.getTime() / 1000 - 2 * 86_400;

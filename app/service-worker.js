@@ -67,6 +67,35 @@ const answers = (client) => new Promise((resolve) => {
   setTimeout(() => resolve(false), 1000);
 });
 
+/**
+ * A study reminder. It arrives empty. The app left a note of how many words come due each day, so what it says is worked out here.
+ * Something must always be shown: phones stop delivering to apps that stay silent.
+ */
+addEventListener("push", (event) => {
+  event.waitUntil((async () => {
+    const note = await caches.open("chinese-notebook-reminder").then((c) => c.match("note")).then((r) => r?.json()).catch(() => null);
+    const now = new Date().toISOString();
+    const due = Object.entries(note?.due ?? {}).reduce((sum, [when, count]) => (when <= now ? sum + count : sum), 0);
+    const words = Math.min(due, note?.most ?? due);
+    await registration.showNotification("Time for some Chinese 加油！", {
+      body: words ? `${words} ${words === 1 ? "word is" : "words are"} ready to review.` : "A few new words are waiting for you.",
+      icon: new URL("icons/icon-192.png", registration.scope).href, tag: "study", data: { page: words && note?.page === "today" ? "#today" : "#flashcards" },
+    });
+  })());
+});
+
+addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const address = new URL(event.notification.data?.page ?? "", registration.scope).href;
+  event.waitUntil((async () => {
+    const [open] = await clients.matchAll({ type: "window" });
+    if (!open) return clients.openWindow(address);
+    await open.focus();
+    // A round already on screen is left as it is.
+    if (!/#(cards=|review)/.test(open.url)) await open.navigate(address).catch(() => clients.openWindow(address));
+  })());
+});
+
 addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;

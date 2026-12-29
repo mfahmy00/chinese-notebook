@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
+import { nextAt, sendReminders } from "../server/remind.ts";
 import worker from "../server/worker.ts";
 import { testDatabase } from "./d1.ts";
 
@@ -135,4 +136,95 @@ test("the voice stops at 100,000 characters a day, counted apart from translatio
   assert.deepEqual(await result(await say({ text: "好", accent: "taiwan" })), [429, { problem: "limit" }]);
   google = () => Response.json({ data: { translations: [{ translatedText: "我想回家" }] } });
   assert.equal((await send({ text: "hi", to: "zh-TW" })).status, 200);
+});
+
+// ------------------------------------------------------------------ Reminders
+
+const PHONE = "https://web.push.apple.com/abc123";
+const remind = async (method: string, path: string, body?: unknown, origin = SITE) =>
+  worker.fetch(new Request(`${SITE}/api/reminder${path}`, { method, headers: { origin, "cf-connecting-ip": `visitor-${visitor}` }, body: body === undefined ? undefined : JSON.stringify(body) }), env as any);
+const turnOn = (more: object = {}) => remind("PUT", "", { endpoint: PHONE, time: "19:00", zone: "America/New_York", ...more });
+const device = () => env.DB.raw.prepare("SELECT * FROM reminders").get() as any;
+
+test("the next reminder is at the same time on the clock, wherever and whenever that is", () => {
+  const next = (time: string, zone: string, after: string) => new Date(nextAt(time, zone, Date.parse(after))).toISOString();
+  assert.equal(next("19:00", "America/New_York", "2026-01-05T12:00:00Z"), "2026-01-06T00:00:00.000Z");
+  assert.equal(next("19:00", "America/New_York", "2026-01-06T00:00:00Z"), "2026-01-07T00:00:00.000Z");
+  assert.equal(next("07:30", "Asia/Taipei", "2026-01-05T23:00:00Z"), "2026-01-05T23:30:00.000Z");
+  // Summer time begins on March 8 and ends on November 1.
+  assert.equal(next("19:00", "America/New_York", "2026-03-08T00:30:00Z"), "2026-03-08T23:00:00.000Z");
+  assert.equal(next("19:00", "America/New_York", "2026-10-31T23:30:00Z"), "2026-11-02T00:00:00.000Z");
+  assert.equal(next("00:00", "Asia/Kolkata", "2026-01-05T12:00:00Z"), "2026-01-05T18:30:00.000Z");
+});
+
+test("a reminder is sent once, empty and signed, when its time comes", async () => {
+  const { key } = (await (await remind("GET", "")).json()) as { key: string };
+  assert.equal((await (await remind("GET", "")).json() as any).key, key);
+  assert.equal((await turnOn()).status, 200);
+  const { next } = device();
+  google = () => new Response(null, { status: 201 });
+  await sendReminders(env as any, next - 1000);
+  assert.equal(asked.length, 0);
+  await sendReminders(env as any, next + 60_000);
+  await sendReminders(env as any, next + 120_000);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].url, PHONE);
+  assert.equal(asked[0].init.body, undefined);
+  assert.ok(device().next > next + 22 * 3_600_000);
+  // The signature is what Apple and the others check.
+  const { authorization } = asked[0].init.headers as Record<string, string>;
+  const [, head, claims, signature, given] = authorization.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=(.+)$/)!;
+  assert.equal(given, key);
+  const bytes = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
+  const open = await crypto.subtle.importKey("raw", bytes(key), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+  assert.equal(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, open, bytes(signature), new TextEncoder().encode(`${head}.${claims}`)), true);
+  assert.deepEqual(JSON.parse(Buffer.from(head, "base64url").toString()), { typ: "JWT", alg: "ES256" });
+  const { aud, sub, exp } = JSON.parse(Buffer.from(claims, "base64url").toString());
+  assert.deepEqual([aud, sub, exp > Date.now() / 1000 && exp < Date.now() / 1000 + 86_400], ["https://web.push.apple.com", SITE, true]);
+});
+
+test("someone who already studied that day isn't reminded, and is again the next day", async () => {
+  await remind("GET", "");
+  await turnOn({ zone: "UTC" });
+  google = () => new Response(null, { status: 201 });
+  const { next } = device();
+  env.DB.raw.prepare("UPDATE reminders SET studied = ?").run(next - 60_000);
+  await sendReminders(env as any, next + 60_000);
+  assert.equal(asked.length, 0);
+  await sendReminders(env as any, next + 86_460_000);
+  assert.equal(asked.length, 1);
+  await remind("POST", "/studied", { endpoint: PHONE });
+  assert.ok(Date.now() - device().studied < 5000);
+  // One held up for hours is dropped.
+  await sendReminders(env as any, device().next + 3 * 3_600_000);
+  assert.equal(asked.length, 1);
+});
+
+test("a device that is gone is forgotten, one with a passing fault is not, and turning off removes it", async () => {
+  await remind("GET", "");
+  await turnOn();
+  google = () => new Response(null, { status: 500 });
+  await sendReminders(env as any, device().next + 1000);
+  assert.ok(device());
+  assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 502);
+  google = () => new Response(null, { status: 201 });
+  assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 200);
+  google = () => new Response(null, { status: 410 });
+  assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 410);
+  assert.equal(device(), undefined);
+  assert.equal((await remind("POST", "/studied", { endpoint: PHONE })).status, 410);
+  await turnOn();
+  await turnOn({ time: "08:15" });
+  assert.equal(device().time, "08:15");
+  await remind("DELETE", "", { endpoint: PHONE });
+  assert.equal(device(), undefined);
+});
+
+test("reminders can't be used to contact other places, or from other websites", async () => {
+  for (const endpoint of ["https://evil.example/x", "http://web.push.apple.com/x", "https://web.push.apple.com.evil.example/", "https://web.push.apple.com:8080/x", "https://user@web.push.apple.com/x", "https://notpush.apple.com/x", "x", 5]) assert.equal((await turnOn({ endpoint })).status, 400, String(endpoint));
+  for (const endpoint of ["https://fcm.googleapis.com/fcm/send/x", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-by3p.notify.windows.com/w/?token=x"]) assert.equal((await turnOn({ endpoint })).status, 200, endpoint);
+  for (const bad of [{ time: "25:00" }, { time: "7pm" }, { zone: "Mars/Base" }, { zone: 5 }]) assert.equal((await turnOn(bad)).status, 400);
+  assert.equal((await remind("PUT", "", { endpoint: PHONE, time: "19:00", zone: "UTC" }, "https://elsewhere.example")).status, 403);
+  assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 410);
+  assert.equal(asked.length, 0);
 });
