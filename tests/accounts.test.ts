@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import worker from "../server/worker.ts";
-import { hiddenName, isName, newRecoveryCode, newSecret, openerFromPassword, openerFromRecovery, passwordProblem, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
+import { isName, newRecoveryCode, newSecret, openerFromPassword, openerFromRecovery, passwordProblem, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
 import { testDatabase } from "./d1.ts";
 
 const SITE = "https://notebook.example";
@@ -54,7 +54,6 @@ test("nothing readable is stored: no password, words, AI key, or usable proof", 
   await phone.send("POST", "/create", mei.form);
   const vault = await vaultFrom(mei.secret);
   await phone.send("PUT", "/data?version=0", await seal(vault, { words: ["銀行"], key: "sk-ant-mine" }, "notebook"));
-  await phone.send("PUT", `/pictures/${await hiddenName(vault, "銀行|银行|yin2 hang2")}`, await seal(vault, { data: "photo" }, "picture"));
   const everything = JSON.stringify(["people", "sessions", "pictures", "tries"].map((t) => env.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
   for (const secret of [PASSWORD, "銀行", "yin2", "sk-ant", mei.code, mei.form.proof, mei.form.recoveryProof, phone.cookie.split("=")[1], "1.1.1.1"]) assert.equal(everything.includes(secret), false, secret);
 });
@@ -100,12 +99,8 @@ test("people can't see or change each other's data", async () => {
   await mei.send("POST", "/create", (await newAccount("mei")).form);
   await bo.send("POST", "/create", (await newAccount("bo.chen")).form);
   await mei.send("PUT", "/data?version=0", "QUFB");
-  const picture = `/pictures/${"a".repeat(32)}`;
-  await mei.send("PUT", picture, "QUFB");
   assert.deepEqual((await bo.send("GET", "/data")).body, { version: 0, data: null });
-  assert.equal((await bo.send("GET", picture)).status, 404);
-  assert.deepEqual((await bo.send("GET", "/pictures")).body, { pictures: [] });
-  for (const [method, path] of [["GET", "/data"], ["PUT", "/data?version=0"], ["GET", "/pictures"], ["GET", picture], ["POST", "/password"], ["POST", "/delete"]]) assert.equal((await browser(env).send(method, path, method === "GET" ? undefined : "{}")).status, 401, path);
+  for (const [method, path] of [["GET", "/data"], ["PUT", "/data?version=0"], ["POST", "/password"], ["POST", "/delete"]]) assert.equal((await browser(env).send(method, path, method === "GET" ? undefined : "{}")).status, 401, path);
 });
 
 test("two devices can't overwrite each other", async () => {
@@ -146,22 +141,6 @@ test("signing out and deleting really do", async () => {
   for (const table of ["people", "sessions", "pictures"]) assert.equal(env.DB.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()!.n, 0);
 });
 
-test("a stored photo is deleted only if it's still the one that was looked at, and there is a limit", async () => {
-  const env = server();
-  const phone = browser(env);
-  await phone.send("POST", "/create", (await newAccount()).form);
-  const name = (n: number) => `/pictures/${n.toString(16).padStart(32, "0")}`;
-  await phone.send("PUT", name(0), "QUFB");
-  await phone.send("PUT", name(0), "QkJC");
-  await phone.send("DELETE", `${name(0)}?version=1`);
-  assert.equal((await phone.send("GET", name(0))).status, 200);
-  await phone.send("DELETE", `${name(0)}?version=2`);
-  assert.equal((await phone.send("GET", name(0))).status, 404);
-  for (let i = 0; i < 100; i++) assert.equal((await phone.send("PUT", name(i), "QUFB")).status, 200);
-  assert.equal((await phone.send("PUT", name(100), "QUFB")).status, 413);
-  assert.equal((await phone.send("PUT", name(5), "QkJC")).status, 200);
-});
-
 test("the cookie can't be read by scripts or sent from other sites, and other sites are refused", async () => {
   const env = server();
   const phone = browser(env);
@@ -189,7 +168,6 @@ test("odd or oversized input is refused, and a site without a database has no ac
   await phone.send("POST", "/create", mei.form);
   assert.equal((await phone.send("PUT", "/data?version=0", "A".repeat(1_900_001))).status, 413);
   assert.equal((await phone.send("PUT", "/data?version=0", "not locked!")).status, 400);
-  assert.equal((await phone.send("PUT", `/pictures/${"a".repeat(32)}`, "A".repeat(400_001))).status, 413);
   const none = { ASSETS: env.ASSETS };
   assert.deepEqual((await browser(none).send("GET", "")).body, { accounts: false });
   assert.equal((await browser(none).send("POST", "/create", mei.form)).status, 503);
@@ -208,7 +186,8 @@ test("the owner can see when each account was last used, and removing one takes 
   const [mei, bo] = [browser(env), browser(env)];
   await mei.send("POST", "/create", (await newAccount("mei")).form);
   await bo.send("POST", "/create", (await newAccount("bo.chen")).form);
-  await mei.send("PUT", `/pictures/${"a".repeat(32)}`, "QUFB");
+  // A photo stored while the app still had pictures.
+  env.DB.raw.prepare("INSERT INTO pictures (person, name, version, data) SELECT id, 'a', 1, 'QUFB' FROM people ORDER BY id LIMIT 1").run();
   env.DB.raw.exec(`UPDATE people SET seen = seen - ${3 * 86_400_000}`);
   await bo.send("GET", "/data");
   // The two commands given in the README.

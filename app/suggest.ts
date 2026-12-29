@@ -145,7 +145,7 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
   return h("section", { class: "suggested" }, ...parts);
 }
 
-/** Example sentences on a word's page. Only this section is redrawn, so an open photo search beside it is left alone. */
+/** Example sentences on a word's page. Only this section is redrawn. */
 export function exampleSentences(host: Host, word: SavedWord, written: HTMLElement): HTMLElement {
   const { card } = word;
   const section = h("section", {});

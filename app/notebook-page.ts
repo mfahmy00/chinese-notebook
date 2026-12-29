@@ -2,7 +2,6 @@ import { type Browse, type Notebook, type SavedWord, type SortBy, UNSORTED } fro
 import { pickForQuiz } from "../src/review.ts";
 import { type Child, h, levelBadge, wordLink } from "./parts.ts";
 import { lessonLink } from "./grammar-page.ts";
-import { pictureImage } from "./pictures.ts";
 import { QUIZ_SIZE, startQuiz } from "./quiz.ts";
 
 const PAGE = "#notebook";
@@ -48,7 +47,7 @@ function entry(word: SavedWord): HTMLElement {
       h("span", { class: "sound" }, h("span", {}, card.pinyin), h("span", { class: "han" }, card.bopomofo),
         card.simplified !== card.traditional && h("span", { class: "han", lang: "zh-Hans" }, `简 ${card.simplified}`), levelBadge(card)),
       h("span", { class: "gist" }, card.english.slice(0, 2).join("; ")),
-      h("span", { class: "tags" }, [...(word.topics.length ? word.topics : ["no topic yet"]), ...word.partsOfSpeech, times > 1 && `${times} look-ups`].filter(Boolean).join(" · "))), pictureImage(word, "")));
+      h("span", { class: "tags" }, [...(word.topics.length ? word.topics : ["no topic yet"]), ...word.partsOfSpeech, times > 1 && `${times} look-ups`].filter(Boolean).join(" · ")))));
 }
 
 /** Grammar points from the saved phrases. Each opens its lesson. */

@@ -86,7 +86,7 @@ function wordOfTheDay(host: StudyHost): Child {
   const key = `${today()} ${level}`;
   if (daily?.key !== key) {
     fetchOnce(host, `daily ${key}`, async () => {
-      const card = await host.work("daily", { day: today(), ...(level ? { level } : {}) });
+      const card = await host.work("daily", { day: today(), level });
       if (card) daily = { key, card };
       return Boolean(card);
     });
@@ -96,7 +96,7 @@ function wordOfTheDay(host: StudyHost): Child {
     setPrefs({ daily: Number((event.currentTarget as HTMLSelectElement).value) });
     changed();
     host.redraw();
-  } }, ...["Levels 2 to 4", ...Array.from({ length: LEVELS }, (_, i) => `Level ${i + 1}`)].map((label, i) => h("option", { value: String(i), selected: i === level }, label)));
+  } }, ...Array.from({ length: LEVELS }, (_, i) => i + 1).map((n) => h("option", { value: String(n), selected: n === level }, `Level ${n}`)));
   return h("section", { class: "word-page daily", "aria-label": "Word of the day" },
     h("div", { class: "panel-top" }, h("h2", {}, "Word of the day"), h("span", { class: "sort" }, choose)),
     ...(card ? [characters(card), playButtons(card), keepButton(host, card), ...definition(card), examplesFor(host.work, card)] : [h("p", { class: "quiet" }, "Opening the dictionary…")]));

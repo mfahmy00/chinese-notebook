@@ -13,12 +13,6 @@ export type Topic = (typeof TOPICS)[number];
 /** One word of a phrase. There is no id when the dictionary couldn't confirm it. */
 export type Part = { text: string; pinyin: string; bopomofo: string; id: string | null; meaning: string };
 
-/**
- * Which picture a word has. A library photo is only pointed to, since any device can fetch it again. For the person's own photo
- * this just says there is one; the photo itself is kept apart.
- */
-export type Photo = { at: string; own?: boolean; link?: string; source?: string; author?: string; license?: string };
-
 /** Something in a phrase worth a lesson, such as "想 + verb". */
 export type GrammarPoint = { point: string; brief: string };
 
@@ -50,15 +44,10 @@ export type SavedWord = {
   /** The phrase in English, word for word, to show how the Chinese is built. */
   literal?: string;
   grammar?: GrammarPoint[];
-  /** What a picture of it should show. Empty when no picture would help, as for 的. */
-  picture?: string;
-  photo?: Photo;
-  /** You removed the picture and don't want another found. */
-  noPicture?: boolean;
   partsOfSpeech: PartOfSpeech[];
   /** Everything typed that led here, oldest first. Its length is how often the word was looked up. */
   searches: { query: string; at: string }[];
-  /** When you last changed its categories or picture. Between two devices, the later change wins. */
+  /** When you last changed its categories. Between two devices, the later change wins. */
   changed?: string;
   /** Missing until the word's first quiz. */
   review?: Review;
@@ -118,7 +107,7 @@ export class Notebook {
       .sort((a, b) => b.at.localeCompare(a.at));
   }
 
-  categorize(id: string, change: { topics?: Topic[]; partsOfSpeech?: PartOfSpeech[]; noPicture?: boolean }, at: Date = new Date()): SavedWord {
+  categorize(id: string, change: { topics?: Topic[]; partsOfSpeech?: PartOfSpeech[] }, at: Date = new Date()): SavedWord {
     const word = this.#words.get(id);
     if (!word) throw new Error(`"${id}" is not in the notebook`);
     for (const t of change.topics ?? []) if (!TOPICS.includes(t)) throw new Error(`Unknown topic: ${t}`);
@@ -128,19 +117,8 @@ export class Notebook {
       word.topicsBy = "you";
     }
     if (change.partsOfSpeech) word.partsOfSpeech = [...new Set(change.partsOfSpeech)];
-    if (change.noPicture !== undefined) word.noPicture = change.noPicture;
     word.changed = at.toISOString();
     return word;
-  }
-
-  /** Chooses a word's picture, or with null, that it should have none. */
-  setPhoto(id: string, photo: Photo | null, at: Date = new Date()): void {
-    const word = this.#words.get(id);
-    if (!word) return;
-    // Only your own choices count as a change. A picture found by itself must not outrank a topic you chose elsewhere.
-    if (Boolean(word.noPicture) !== !photo) this.categorize(id, { noPicture: !photo }, at);
-    if (photo) word.photo = photo;
-    else delete word.photo;
   }
 
   /** Saves something the AI suggested, already sorted. */
@@ -150,7 +128,7 @@ export class Notebook {
   }
 
   /** Adds what a suggestion knows to a phrase already saved, without counting it as looked up again. */
-  enrich({ card, parts, note, literal, grammar, topics, picture }: Suggestion, at: Date = new Date()): SavedWord | undefined {
+  enrich({ card, parts, note, literal, grammar, topics }: Suggestion, at: Date = new Date()): SavedWord | undefined {
     const word = this.#words.get(card.id);
     if (!word) return undefined;
     // AI knows more about a phrase than a plain translation does, so it may replace one, but not the other way round.
@@ -160,7 +138,6 @@ export class Notebook {
       if (note) word.note = note;
       if (fromAi) Object.assign(word, { literal, grammar, improved: at.toISOString() });
     }
-    word.picture ||= picture;
     if (topics.length && !word.topics.length && !word.topicsBy) Object.assign(word, { topics: [...topics], topicsBy: "ai" });
     return word;
   }
@@ -172,11 +149,10 @@ export class Notebook {
 
   /** Fills in what is missing. If you sorted a word while the AI was thinking, yours stays. */
   applySorting(sorted: Sorting[]): void {
-    for (const { id, topics, partsOfSpeech, picture } of sorted) {
+    for (const { id, topics, partsOfSpeech } of sorted) {
       const word = this.#words.get(id);
       if (!word) continue;
       if (!word.partsOfSpeech.length) word.partsOfSpeech = partsOfSpeech;
-      word.picture ||= picture;
       if (!word.topics.length && !word.topicsBy) Object.assign(word, { topics, topicsBy: "ai" });
     }
   }
@@ -311,7 +287,6 @@ export class Notebook {
       }
       if (later) {
         mine.partsOfSpeech = [...theirs.partsOfSpeech];
-        if (theirs.noPicture !== undefined) mine.noPicture = theirs.noPicture;
         mine.changed = theirs.changed;
       } else if (!mine.partsOfSpeech.length) mine.partsOfSpeech = [...theirs.partsOfSpeech];
       if ((theirs.improved ?? "") > (mine.improved ?? "")) {
@@ -322,9 +297,6 @@ export class Notebook {
       if (theirs.note) mine.note ??= theirs.note;
       if (theirs.literal) mine.literal ??= theirs.literal;
       if (theirs.grammar) mine.grammar ??= theirs.grammar;
-      if (theirs.picture !== undefined) mine.picture ||= theirs.picture;
-      if (theirs.photo && theirs.photo.at > (mine.photo?.at ?? "")) mine.photo = { ...theirs.photo };
-      if (mine.noPicture) delete mine.photo;
       if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };
     }
     for (const [id, theirs] of other.#studied) {
@@ -343,10 +315,6 @@ export class Notebook {
     if (!this.#words.delete(id)) return false;
     this.#removed.set(id, at.toISOString());
     return true;
-  }
-
-  wasRemoved(id: string): boolean {
-    return this.#removed.has(id) && !this.#words.has(id);
   }
 
   /** Undoes a removal, on every device. */
@@ -375,7 +343,8 @@ export class Notebook {
     if (!Array.isArray(data?.words)) throw new Error("This file is not a saved notebook");
     if (data.version !== 1) throw new Error(`This notebook was saved in an unknown format (version ${data.version})`);
     const notebook = new Notebook();
-    for (const w of data.words) notebook.#words.set(w.card.id, w);
+    // Words once had pictures. What was noted about them is left out, so two devices don't keep seeing a difference.
+    for (const { picture, photo, noPicture, ...w } of data.words as (SavedWord & Record<"picture" | "photo" | "noPicture", unknown>)[]) notebook.#words.set(w.card.id, w);
     for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
     for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
     for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed);

@@ -16,14 +16,12 @@ const DAY = 86_400_000;
 const SESSION_DAYS = 90;
 const COOKIE = "__Host-session";
 const LARGEST_NOTEBOOK = 1_900_000;
-const LARGEST_PICTURE = 400_000;
-/** Only people's own photos are stored, so this is plenty, and it stops one person filling the database. */
-const MOST_PICTURES = 100;
 
 const TABLES = [
   "CREATE TABLE IF NOT EXISTS people (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, proof TEXT NOT NULL, wrapped TEXT NOT NULL, recovery_proof TEXT NOT NULL, recovery_wrapped TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, data TEXT, created INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, person INTEGER NOT NULL, until INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS sessions_person ON sessions (person)",
+  // No longer added to. It stays so that photos stored before are removed along with their account.
   "CREATE TABLE IF NOT EXISTS pictures (person INTEGER NOT NULL, name TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (person, name))",
   // Removing a person takes everything of theirs along, including when the site's owner does it by hand in the database.
   "CREATE TRIGGER IF NOT EXISTS people_gone AFTER DELETE ON people BEGIN DELETE FROM pictures WHERE person = OLD.id; DELETE FROM sessions WHERE person = OLD.id; END",
@@ -214,28 +212,6 @@ async function handle(request: Request, env: AccountsEnv, path: string): Promise
     return reply(200, { version: base + 1 });
   }
 
-  if (action === "GET /pictures") {
-    const { results } = await db.prepare("SELECT name, version FROM pictures WHERE person = ?1").bind(person.id).all<{ name: string; version: number }>();
-    return reply(200, { pictures: results });
-  }
-  const picture = path.match(/^\/pictures\/([0-9a-f]{32})$/)?.[1];
-  if (picture && request.method === "GET") {
-    const row = await db.prepare("SELECT version, data FROM pictures WHERE person = ?1 AND name = ?2").bind(person.id, picture).first();
-    if (!row) throw new Refusal(404, "input");
-    return reply(200, row);
-  }
-  if (picture && request.method === "PUT") {
-    const data = await readLocked(request, LARGEST_PICTURE);
-    const row = await db.prepare("INSERT INTO pictures (person, name, version, data) SELECT ?1, ?2, 1, ?3 WHERE (SELECT COUNT(*) FROM pictures WHERE person = ?1 AND name <> ?2) < ?4 ON CONFLICT (person, name) DO UPDATE SET data = excluded.data, version = version + 1 RETURNING version")
-      .bind(person.id, picture, data, MOST_PICTURES).first<{ version: number }>();
-    if (!row) throw new Refusal(413, "size");
-    return reply(200, row);
-  }
-  if (picture && request.method === "DELETE") {
-    // Only the version the app looked at. If another device has just replaced it, the new one stays.
-    await db.prepare("DELETE FROM pictures WHERE person = ?1 AND name = ?2 AND version = ?3").bind(person.id, picture, Number(url.searchParams.get("version"))).run();
-    return reply(200, {});
-  }
   throw new Refusal(404, "input");
 }
 

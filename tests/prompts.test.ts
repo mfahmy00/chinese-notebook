@@ -21,12 +21,12 @@ test("sort: the prompt lists every topic and word", () => {
 test("sort: a good reply is accepted", () => {
   const words = threeWords();
   const reply = JSON.stringify({ words: [
-    { number: 1, topics: ["work & money"], partsOfSpeech: ["verb"], picture: "bank building" },
+    { number: 1, topics: ["work & money"], partsOfSpeech: ["verb"] },
     { number: 3, topics: ["everyday basics"], partsOfSpeech: ["phrase"] },
   ] });
   assert.deepEqual(checkSorting(reply, words), [
-    { id: words[0].card.id, topics: ["work & money"], partsOfSpeech: ["verb"], picture: "bank building" },
-    { id: words[2].card.id, topics: ["everyday basics"], partsOfSpeech: ["phrase"], picture: "" },
+    { id: words[0].card.id, topics: ["work & money"], partsOfSpeech: ["verb"] },
+    { id: words[2].card.id, topics: ["everyday basics"], partsOfSpeech: ["phrase"] },
   ]);
 });
 
@@ -48,7 +48,7 @@ test("replies wrapped in a code block work; broken ones give a clear error", () 
 });
 
 const home = {
-  english: "I want to go home.", topics: ["home"], picture: "person walking home",
+  english: "I want to go home.", topics: ["home"],
   options: [{ text: "我想回家。", when: "To anyone.", literal: "I want return-home", grammar: [{ point: "想 + verb", brief: "Says what you want to do." }], words: [{ word: "我", pinyin: "wo3" }, { word: "想", pinyin: "xiang3" }, { word: "回家", pinyin: "hui2 jia1" }] }],
 };
 const translated = (change: (r: typeof home) => void = () => {}) => {
@@ -58,7 +58,7 @@ const translated = (change: (r: typeof home) => void = () => {}) => {
 };
 
 test("translate: a phrase becomes a card with every form, read from the dictionary", () => {
-  const [{ card, parts, note, topics, picture, literal, grammar }] = translated();
+  const [{ card, parts, note, topics, literal, grammar }] = translated();
   assert.equal(card.traditional, "我想回家。");
   assert.equal(card.simplified, "我想回家。");
   assert.equal(card.pinyin, "wǒ xiǎng huí jiā");
@@ -67,7 +67,7 @@ test("translate: a phrase becomes a card with every form, read from the dictiona
   assert.deepEqual(card.partsOfSpeech, ["sentence"]);
   assert.deepEqual(parts.map((p) => dictionary.byId(p.id!)?.traditional), ["我", "想", "回家"]);
   assert.deepEqual([literal, grammar], ["I want return-home", [{ point: "想 + verb", brief: "Says what you want to do." }]]);
-  assert.deepEqual([note, topics, picture], ["To anyone.", ["home"], "person walking home"]);
+  assert.deepEqual([note, topics], ["To anyone.", ["home"]]);
 });
 
 test("translate: simplified characters are worked out, and punctuation stays put", () => {
@@ -134,8 +134,8 @@ test("sentences: the prompt offers known words but not the target itself", () =>
 
 test("sentences: those without the target word are dropped", () => {
   const words = [{ word: "我", pinyin: "wo3" }, { word: "喝", pinyin: "he1" }, { word: "水", pinyin: "shui3" }];
-  const reply = JSON.stringify({ sentences: [{ text: "我喝水。", english: "I drink water.", picture: "glass of water", words }] });
-  assert.deepEqual(checkSentences(reply, "喝", ["food & drink"], dictionary).map((s) => [s.card.english[0], s.topics, s.picture]), [["I drink water.", ["food & drink"], "glass of water"]]);
+  const reply = JSON.stringify({ sentences: [{ text: "我喝水。", english: "I drink water.", words }] });
+  assert.deepEqual(checkSentences(reply, "喝", ["food & drink"], dictionary).map((s) => [s.card.english[0], s.topics]), [["I drink water.", ["food & drink"]]]);
   assert.deepEqual(checkSentences(reply, "吃", [], dictionary), []);
 });
 
@@ -162,7 +162,7 @@ test("translate: grammar points already in the notebook are offered for reuse", 
 
 const lesson = {
   structure: "subject + 想 + verb", explanation: ["想 goes before the verb.", " "], english: "No word for 'to'.",
-  examples: [{ text: "我想喝水。", english: "I want to drink water.", literal: "I want drink water", picture: "glass of water", words: [{ word: "我", pinyin: "wo3" }, { word: "想", pinyin: "xiang3" }, { word: "喝", pinyin: "he1" }, { word: "水", pinyin: "shui3" }] }],
+  examples: [{ text: "我想喝水。", english: "I want to drink water.", literal: "I want drink water", words: [{ word: "我", pinyin: "wo3" }, { word: "想", pinyin: "xiang3" }, { word: "喝", pinyin: "he1" }, { word: "水", pinyin: "shui3" }] }],
   mistakes: [{ wrong: "我想去到家。", right: "我想回家。", why: "回家 already means go home." }, { wrong: "", right: "x", why: "y" }],
 };
 

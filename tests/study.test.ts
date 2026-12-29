@@ -32,11 +32,11 @@ test("a level belongs to the everyday word, not to a name written the same", () 
   assert.deepEqual(dictionary.readings("加").map((r) => [r.pinyin, r.level]), [["jiā", 2], ["Jiā", undefined]]);
 });
 
-test("the word of the day is the same all day, and none repeats for years", () => {
-  assert.equal(dictionary.wordOfTheDay(20_816)!.id, dictionary.wordOfTheDay(20_816)!.id);
-  const words = Array.from({ length: 400 }, (_, i) => dictionary.wordOfTheDay(20_816 + i)!);
-  assert.equal(new Set(words.map((w) => w.id)).size, 400);
-  assert.ok(words.every((w) => w.level! >= 2 && w.level! <= 4));
+test("the word of the day is the same all day, and none repeats until the level has been through", () => {
+  assert.equal(dictionary.wordOfTheDay(20_816, 3)!.id, dictionary.wordOfTheDay(20_816, 3)!.id);
+  const words = Array.from({ length: 300 }, (_, i) => dictionary.wordOfTheDay(20_816 + i, 3)!);
+  assert.equal(new Set(words.map((w) => w.id)).size, 300);
+  assert.ok(words.every((w) => w.level === 3));
   assert.equal(dictionary.wordOfTheDay(20_816, 6)!.level, 6);
 });
 

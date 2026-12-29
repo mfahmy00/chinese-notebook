@@ -1,20 +1,15 @@
 // Signing in, and keeping this device and the account the same. Everything is locked before it leaves and unlocked after it arrives.
 import { Notebook } from "../src/notebook.ts";
-import { cleanName, hiddenName, newRecoveryCode, newSecret, type Opener, openerFromPassword, openerFromRecovery, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
+import { cleanName, newRecoveryCode, newSecret, type Opener, openerFromPassword, openerFromRecovery, seal, unseal, unwrapSecret, vaultFrom, wrapSecret } from "../src/vault.ts";
 import { aiRecord, type AiRecord, takeAiRecord } from "./ai.ts";
-import { type Picture, pictureOf, setPicture } from "./pictures.ts";
 import { type Prefs, prefs, takePrefs } from "./prefs.ts";
 
 export type Status = "saved" | "saving" | "offline" | "expired" | "full";
 type Account = { name: string; version: number; dirty: boolean };
 type Content = { notebook: unknown; ai: AiRecord | null; prefs?: Prefs };
-type PictureContent = { id: string; at: string; picture: Picture | null };
-/** What is known about each photo in the account, by its hidden name. */
-type Seen = Record<string, { version: number; id: string; at: string }>;
 type Host = { notebook: () => Notebook; received: () => void };
 
 const ACCOUNT = "chinese-notebook-account";
-const PICTURES_SEEN = "chinese-notebook-photos-seen";
 
 /** A problem named by the server, turned into words by the page. */
 export class AccountProblem extends Error {}
@@ -121,7 +116,6 @@ async function pass(): Promise<void> {
   setStatus("saving");
   try {
     await syncNotebook(key);
-    await syncPictures(key);
     setStatus("saved");
   } catch (error) {
     const problem = error instanceof AccountProblem ? error.message : "";
@@ -164,64 +158,6 @@ async function syncNotebook(key: CryptoKey): Promise<void> {
   }
 }
 
-/** Only the person's own photos are kept in the account, and only if they want that. The notebook already says which library photos to fetch. */
-async function syncPictures(key: CryptoKey): Promise<void> {
-  const notebook = host.notebook();
-  const wanted = prefs().ownPhotos;
-  const seen = read<Seen>(PICTURES_SEEN, {});
-  const note = (name: string, entry?: Seen[string]) => {
-    if (entry) seen[name] = entry;
-    else delete seen[name];
-    write(PICTURES_SEEN, seen);
-  };
-  const { pictures } = await call<{ pictures: { name: string; version: number }[] }>("GET", "/pictures");
-  const there = new Set<string>();
-  for (const { name, version } of pictures) {
-    let known = seen[name];
-    let content: PictureContent | null = null;
-    if (known?.version !== version) {
-      content = await unseal<PictureContent>(key, (await call<{ data: string }>("GET", `/pictures/${name}`)).data, `picture/${name}`);
-      known = { version, id: content.id, at: content.at };
-      note(name, known);
-    }
-    const word = notebook.get(known.id);
-    const current = word?.photo?.own && word.photo.at === known.at;
-    // Deleted only on certain knowledge that nothing uses it. A photo this device hasn't heard about yet is left alone.
-    const useless = notebook.wasRemoved(known.id) || Boolean(word && (word.noPicture || (word.photo && !current && word.photo.at >= known.at))) || (!wanted && Boolean(current));
-    if (useless) {
-      await call("DELETE", `/pictures/${name}?version=${version}`);
-      note(name);
-      continue;
-    }
-    there.add(name);
-    if (current && !pictureOf(word!)) {
-      content ??= await unseal<PictureContent>(key, (await call<{ data: string }>("GET", `/pictures/${name}`)).data, `picture/${name}`);
-      if (content.picture) await setPicture(known.id, { data: content.picture.data, at: known.at });
-      host.received();
-    }
-  }
-  if (!wanted) return;
-  for (const word of notebook.words()) {
-    const picture = word.photo?.own && pictureOf(word);
-    if (!picture) continue;
-    const { id } = word.card;
-    const { at } = word.photo!;
-    const name = await hiddenName(key, id);
-    if (there.has(name) && seen[name]?.at === at) continue;
-    try {
-      const { version } = await call<{ version: number }>("PUT", `/pictures/${name}`, await seal(key, { id, at, picture } satisfies PictureContent, `picture/${name}`));
-      note(name, { version, id, at });
-    } catch (error) {
-      if (!(error instanceof AccountProblem && error.message === "size")) throw error;
-      // The words are safe either way. The photo simply stays on this device.
-      if (!toldFull) document.dispatchEvent(new Event("photos-full"));
-      toldFull = true;
-      return;
-    }
-  }
-}
-let toldFull = false;
-
 // ------------------------------------------------------------------ Signing in and out
 
 /** Decides what happens to what is on this device. Called only once the server has said yes. */
@@ -232,7 +168,6 @@ async function begin(name: string, secret: Uint8Array<ArrayBuffer>, settle: Sett
   vault = await vaultFrom(secret);
   await keyStore((s) => s.put(vault, "vault"));
   write(ACCOUNT, { name, version: 0, dirty: true } satisfies Account);
-  write(PICTURES_SEEN, {});
   status = "saved";
   document.dispatchEvent(new Event("account"));
   await sync();
@@ -290,7 +225,7 @@ export async function changePassword(current: string, next: string): Promise<str
 async function forget(): Promise<void> {
   clearTimeout(timer);
   clearTimeout(retry);
-  for (const key of [ACCOUNT, PICTURES_SEEN]) localStorage.removeItem(key);
+  localStorage.removeItem(ACCOUNT);
   vault = null;
   await keyStore((s) => s.delete("vault")).catch(() => {});
   status = "saved";

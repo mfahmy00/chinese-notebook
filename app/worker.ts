@@ -18,7 +18,7 @@ export type Jobs = {
   cards: { input: { ids: string[] }; result: Card[] | null };
   examples: { input: { id: string }; result: Example[] | null };
   decks: { input: Record<string, never>; result: string[][] | null };
-  daily: { input: { day: number; level?: number }; result: Card | null };
+  daily: { input: { day: number; level: number }; result: Card | null };
 };
 type Job = { [K in keyof Jobs]: { job: K; input: Jobs[K]["input"] } }[keyof Jobs];
 export type ToWorker = { type: "load"; folder: string } | { type: "search"; id: number; query: string } | ({ type: "job"; id: number } & Job);

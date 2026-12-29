@@ -19,8 +19,6 @@ export function openApp(port: number) {
     // Offline storage would answer requests before a test could interfere with them. It has its own tests.
     const context = await app.browser.newContext({ serviceWorkers: "block" });
     (t as { after(fn: () => unknown): void }).after(() => context.close());
-    // Word pages look for a picture by themselves. Tests about something else shouldn't depend on the photo library.
-    await context.route("https://*.wikimedia.org/**", (route) => route.abort());
     app.page = await context.newPage();
     app.page.setDefaultTimeout(10_000);
     app.errors = [];

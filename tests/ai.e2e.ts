@@ -1,4 +1,4 @@
-// Translation, AI sorting and pictures, with stand-ins for the AI service and the photo library. Run with: npm run test:screen
+// Translation and AI sorting, with a stand-in for the AI service. Run with: npm run test:screen
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -23,7 +23,7 @@ const wait = async (yes: () => Promise<boolean>) => {
 
 const words = (...list: [string, string][]) => list.map(([word, pinyin]) => ({ word, pinyin }));
 const GO_HOME = {
-  english: "I want to go home.", topics: ["home"], picture: "person walking home",
+  english: "I want to go home.", topics: ["home"],
   options: [
     { text: "我想回家。", when: "To anyone.", literal: "I want return-home", grammar: [{ point: "想 + verb", brief: "Says what you want to do." }], words: words(["我", "wo3"], ["想", "xiang3"], ["回家", "hui2 jia1"]) },
     { text: "我要回家了。", when: "When you are about to leave.", literal: "I will return-home [change]", grammar: [], words: words(["我", "wo3"], ["要", "yao4"], ["回家", "hui2 jia1"], ["了", "le5"]) },
@@ -53,13 +53,13 @@ async function fakeAi(page: Page, answer: (sent: Sent) => { status?: number; rep
 }
 const LESSON = {
   structure: "subject + 想 + verb", explanation: ["In your phrase, 想 (want) goes right before the verb."], english: "Chinese needs no word for 'to'.",
-  examples: [{ text: "我想喝水。", english: "I want to drink water.", literal: "I want drink water", picture: "", words: words(["我", "wo3"], ["想", "xiang3"], ["喝", "he1"], ["水", "shui3"]) }],
+  examples: [{ text: "我想喝水。", english: "I want to drink water.", literal: "I want drink water", words: words(["我", "wo3"], ["想", "xiang3"], ["喝", "he1"], ["水", "shui3"]) }],
   mistakes: [{ wrong: "我想到回家。", right: "我想回家。", why: "想 needs nothing between it and the verb." }],
 };
 const isLesson = (s: Sent) => String(s.body.system).startsWith("You teach");
 const isSorting = (s: Sent) => String(s.body.system).startsWith("You sort");
 /** Sorts every word it is given into "food & drink". */
-const sortAll = (s: Sent) => ({ reply: { words: String(s.body.messages[0].content).split("\n").map((_, i) => ({ number: i + 1, topics: ["food & drink"], partsOfSpeech: ["noun"], picture: "a meal" })) } });
+const sortAll = (s: Sent) => ({ reply: { words: String(s.body.messages[0].content).split("\n").map((_, i) => ({ number: i + 1, topics: ["food & drink"], partsOfSpeech: ["noun"] })) } });
 
 const turnOn = () => app.page.evaluate(() => localStorage.setItem("chinese-notebook-ai", JSON.stringify({ key: "sk-ant-good", model: "claude-opus-5-6" })));
 async function begin(notebook = new Notebook()) {
@@ -255,7 +255,7 @@ test("problems are explained, and never lose a word", async () => {
 
 test("example sentences use the word, and can be saved", async () => {
   const sent = await fakeAi(app.page, (s) => (isSorting(s) ? sortAll(s) : { reply: { sentences: [
-    { text: "我喝水。", english: "I drink water.", literal: "I drink water", grammar: [], picture: "glass of water", words: words(["我", "wo3"], ["喝", "he1"], ["水", "shui3"]) },
+    { text: "我喝水。", english: "I drink water.", literal: "I drink water", grammar: [], words: words(["我", "wo3"], ["喝", "he1"], ["水", "shui3"]) },
   ] } }));
   const notebook = new Notebook();
   for (const w of ["喝", "水"]) notebook.categorize(notebook.record(w, card(w)).card.id, { topics: ["food & drink"] });
@@ -270,142 +270,31 @@ test("example sentences use the word, and can be saved", async () => {
   assert.deepEqual((await saved()).words()[0].topics, ["food & drink"]);
 });
 
-/** Stands in for the photo library, with a real picture drawn by the browser. */
-async function fakePhotos(page: Page) {
-  const jpeg = Buffer.from(await page.evaluate(() => {
-    const c = document.createElement("canvas");
-    c.width = 1200; c.height = 800;
-    c.getContext("2d")!.fillRect(0, 0, 600, 800);
-    return c.toDataURL("image/jpeg").split(",")[1];
-  }), "base64");
-  const asked: string[] = [];
-  await page.route("https://*.wikimedia.org/**", (route) => {
-    const url = new URL(route.request().url());
-    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
-    if (route.request().method() === "OPTIONS") return route.fulfill({ status: 200, headers });
-    if (!url.pathname.endsWith("api.php")) return route.fulfill({ headers, contentType: "image/jpeg", body: jpeg });
-    asked.push(url.searchParams.get("gsrsearch")!);
-    return route.fulfill({ headers, json: { query: { pages: [{ index: 1, title: "File:Bank.jpg", imageinfo: [{
-      thumburl: "https://thumb.wikimedia.org/bank.jpg", mime: "image/jpeg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Bank.jpg",
-      extmetadata: { Artist: { value: '<a href="//x">Ana</a><img src=x onerror="window.hacked=1">' }, LicenseShortName: { value: "CC BY 4.0" } },
-    }] }] } } });
-  });
-  return { asked, jpeg };
-}
-const picture = () => app.page.locator(".word-page .picture > img");
-
-test("a picture appears by itself, is shrunk and credited, and shows in the notebook and quiz", async () => {
-  const { asked } = await fakePhotos(app.page);
-  const notebook = new Notebook();
-  notebook.record("bank", card("銀行"));
-  await begin(notebook);
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("銀行").click();
-  await picture().waitFor();
-  assert.deepEqual(asked, ["bank filetype:bitmap"]);
-  assert.deepEqual(await picture().evaluate((i: HTMLImageElement) => [i.naturalWidth, i.naturalHeight]), [640, 427]);
-  await app.page.getByText("Ana, CC BY 4.0").waitFor();
-  assert.equal(await app.page.evaluate(() => "hacked" in window), false);
-  await app.page.goto(`${app.url}#notebook`);
-  await app.page.reload();
-  await app.page.locator(".entries img").waitFor();
-  await button("Quiz these").click();
-  await button("Show answer").waitFor();
-  assert.equal(await app.page.locator("#main img").count(), 0);
-  await button("Show answer").click();
-  await app.page.locator("#main .picture img").waitFor();
-});
-
-test("the AI says what the picture should show", async () => {
-  const { asked } = await fakePhotos(app.page);
+test("a backup never carries the AI key, and one with pictures from an earlier version still restores", async () => {
   await fakeAi(app.page, sortAll);
-  await turnOn();
-  await begin();
-  await search("bank");
-  await app.page.locator(".result", { hasText: "銀行" }).first().click();
-  await picture().waitFor();
-  assert.deepEqual(asked, ["a meal filetype:bitmap"]);
-});
-
-test("a picture can be swapped or removed, and a removed one doesn't come back", async () => {
-  const { asked } = await fakePhotos(app.page);
-  const notebook = new Notebook();
-  notebook.record("bank", card("銀行"));
-  await begin(notebook);
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("銀行").click();
-  await picture().waitFor();
-  await button("Change picture").click();
-  await button("Use this photo: Bank").click();
-  await picture().waitFor();
-  await button("Remove picture").click();
-  await button("Add a picture").waitFor();
-  await app.page.reload();
-  await button("Add a picture").waitFor();
-  await app.page.waitForTimeout(400);
-  assert.equal(await picture().count(), 0);
-  assert.equal(asked.length, 2);
-});
-
-test("little grammar words get no picture, and a busy photo library causes no fuss", async () => {
-  let asked = 0;
-  await app.page.route("https://*.wikimedia.org/**", (route) => { asked++; return route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, body: "slow down" }); });
-  const notebook = new Notebook();
-  notebook.record("because", card("因為"));
-  notebook.record("bank", card("銀行"));
-  await begin(notebook);
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("因為").click();
-  await button("Add a picture").waitFor();
-  assert.equal(asked, 0);
-  await app.page.locator(".name").click();
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("銀行").click();
-  await button("Add a picture").click();
-  await app.page.getByText("The photo library is busy").waitFor();
-});
-
-test("your own photo works, and a backup carries pictures but never the AI key", async () => {
-  const { jpeg } = await fakePhotos(app.page);
-  await fakeAi(app.page, sortAll);
-  const notebook = new Notebook();
-  notebook.record("bank", card("銀行"));
-  await turnOn();
-  await begin(notebook);
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("銀行").click();
-  await picture().waitFor();
-  await app.page.locator(".picture input[type=file]").setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: jpeg });
-  await picture().waitFor();
-  await app.page.locator("#to-today").click();
-  const [file] = await Promise.all([app.page.waitForEvent("download"), button("Save a backup").click()]);
-  const backup = readFileSync(await file.path());
-  assert.doesNotMatch(backup.toString(), /sk-ant/);
-  const other = await app.browser.newContext({ serviceWorkers: "block" });
-  const page = await other.newPage();
-  await page.goto(app.url);
-  await page.locator("input[type=file]").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: backup });
-  await page.locator("#to-today").click();
-  await page.locator("#saved").getByText("銀行").click();
-  await page.locator(".word-page .picture > img").waitFor();
-  await other.close();
-});
-
-test("a tampered backup can't slip in a picture that isn't one", async () => {
   const notebook = new Notebook();
   const { id } = notebook.record("bank", card("銀行")).card;
-  const backup = { ...JSON.parse(notebook.save()), pictures: { [id]: { data: "https://evil.example/track.gif", link: "javascript:alert(1)" } } };
-  await app.page.locator("input[type=file]").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await turnOn();
+  await begin(notebook);
   await app.page.locator("#to-today").click();
+  const [file] = await Promise.all([app.page.waitForEvent("download"), button("Save a backup").click()]);
+  const backup = readFileSync(await file.path(), "utf8");
+  assert.doesNotMatch(backup, /sk-ant/);
+  const old = JSON.parse(backup);
+  old.words[0].photo = { at: "2026-01-01T00:00:00.000Z", link: "https://commons.wikimedia.org/wiki/File:Bank.jpg", source: "https://thumb.wikimedia.org/bank.jpg" };
+  old.pictures = { [id]: { data: "data:image/jpeg;base64,QUFB" } };
+  await app.page.locator("input[type=file]").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(old)) });
+  await app.page.getByText("Backup restored").waitFor();
   await app.page.locator("#saved").getByText("銀行").click();
-  await button("Add a picture").waitFor();
-  assert.equal(await picture().count(), 0);
+  await app.page.locator(".word-page").waitFor();
+  assert.equal(await app.page.locator("img").count(), 0);
+  assert.equal(await app.page.getByText(/picture|photo/i).count(), 0);
 });
 
-test("the page may contact only the AI service and the photo library", async () => {
+test("the page may contact only the AI service", async () => {
   const blocked = await app.page.evaluate(() => fetch("https://example.com/").then(() => false, () => true));
   assert.equal(blocked, true);
-  assert.match((await app.page.locator("meta[http-equiv]").getAttribute("content"))!, /connect-src 'self' https:\/\/api\.anthropic\.com https:\/\/\*\.wikimedia\.org;/);
+  assert.match((await app.page.locator("meta[http-equiv]").getAttribute("content"))!, /connect-src 'self' https:\/\/api\.anthropic\.com;/);
 });
 
 test("a long phrase and the settings page fit a small phone", async () => {
@@ -651,36 +540,6 @@ test("when the free translator is used up, it says so and points to AI", async (
   await app.page.getByText("You already have free translation").waitFor();
 });
 
-test("pictures can be turned off, which clears library photos, and back on", async () => {
-  const { asked } = await fakePhotos(app.page);
-  const notebook = new Notebook();
-  notebook.record("bank", card("銀行"));
-  await begin(notebook);
-  await app.page.locator("#to-today").click();
-  await app.page.locator("#saved").getByText("銀行").click();
-  await picture().waitFor();
-  const kept = () => app.page.evaluate(() => new Promise<number>((done) => {
-    const request = indexedDB.open("chinese-notebook-pictures", 1);
-    request.onsuccess = () => { const count = request.result.transaction("pictures").objectStore("pictures").count(); count.onsuccess = () => done(count.result); };
-  }));
-  assert.equal(await kept(), 1);
-  await app.page.goto(`${app.url}#settings`);
-  await app.page.getByLabel("Show pictures").uncheck();
-  await wait(async () => (await kept()) === 0);
-  await app.page.goto(`${app.url}#notebook`);
-  await app.page.locator(".entries").waitFor();
-  assert.equal(await app.page.locator("#main img").count(), 0);
-  await app.page.locator(".entries a").click();
-  await app.page.locator(".word-page").waitFor();
-  assert.equal(await app.page.locator(".picture").count(), 0);
-  await app.page.goto(`${app.url}#settings`);
-  await app.page.getByLabel("Show pictures").check();
-  await app.page.goto(`${app.url}#word=${encodeURIComponent(card("銀行").id)}`);
-  await picture().waitFor();
-  await wait(async () => (await kept()) === 1);
-  assert.equal(asked.length, 1);
-});
-
 test("asking the same thing again is free, even after reopening, and you can still ask afresh", async () => {
   const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));
   await turnOn();
@@ -707,7 +566,7 @@ test("asking the same thing again is free, even after reopening, and you can sti
 test("a failed answer isn't kept, and example sentences are written once", async () => {
   let works = false;
   const sent = await fakeAi(app.page, () => (works ? { reply: { sentences: [
-    { text: "我喝水。", english: "I drink water.", literal: "I drink water", grammar: [], picture: "", words: words(["我", "wo3"], ["喝", "he1"], ["水", "shui3"]) },
+    { text: "我喝水。", english: "I drink water.", literal: "I drink water", grammar: [], words: words(["我", "wo3"], ["喝", "he1"], ["水", "shui3"]) },
   ] } } : { status: 400 }));
   const notebook = new Notebook();
   notebook.categorize(notebook.record("drink", card("喝")).card.id, { topics: ["food & drink"] });

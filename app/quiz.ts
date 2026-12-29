@@ -5,7 +5,7 @@ import { characters, type Child, h, playButtons, wordLink } from "./parts.ts";
 export const QUIZ_SIZE = 10;
 const PAGE = "#review";
 
-type Host = { notebook: () => Notebook; save: () => void; redraw: () => void; picture: (word: SavedWord) => HTMLElement | null };
+type Host = { notebook: () => Notebook; save: () => void; redraw: () => void };
 
 type Quiz = {
   /** Words still to answer. A forgotten word goes to the back and is asked again. */
@@ -91,8 +91,6 @@ export function quizView(host: Host): Child[] {
       label, h("small", {}, g === "forgot" ? "again in this quiz" : next));
   };
 
-  // A picture is a clue to the word, so a reading question holds it back until the answer.
-  const picture = host.picture(word);
   const top = h("div", { class: "quiz-top" },
     h("span", { class: "quiet" }, `${current.queue.length} to go`), h("a", { href: "#today" }, "Stop here"));
   const meanings = h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));
@@ -102,12 +100,12 @@ export function quizView(host: Host): Child[] {
       h("p", { class: "clue" }, "How do you say it, and what does it mean?"),
       characters(card, current.answer ? "all" : "characters"),
       ...(current.answer
-        ? [playButtons(card), meanings, picture && h("div", { class: "picture" }, picture), h("div", { class: "grades" },
+        ? [playButtons(card), meanings, h("div", { class: "grades" },
             gradeButton("forgot", "Forgot", "1"), gradeButton("almost", "Almost", "2"), gradeButton("knew", "Knew it", "3", true))]
         : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true, click: () => reveal("") }, "Show answer"))]))];
   }
 
-  const clue = h("div", {}, h("p", { class: "clue" }, cluesFor(card).join("; ")), picture && h("div", { class: "picture" }, picture));
+  const clue = h("p", { class: "clue" }, cluesFor(card).join("; "));
   if (!current.answer) {
     const field = h("input", { type: "text", "data-focus": true, "aria-label": "Your answer in Chinese", autocomplete: "off", autocapitalize: "none", spellcheck: "false",
       placeholder: "中文, pinyin or ㄅㄆㄇ" }) as HTMLInputElement;

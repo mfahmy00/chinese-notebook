@@ -44,7 +44,7 @@ test("the word of the day changes at midnight, follows the chosen level, and can
   await app.page.clock.setFixedTime(new Date(2026, 5, 10, 23, 50));
   await app.page.goto(`${app.url}#today`);
   await app.page.reload();
-  const first = dictionary.wordOfTheDay(dayNumber(2026, 5, 10))!;
+  const first = dictionary.wordOfTheDay(dayNumber(2026, 5, 10), 1)!;
   await app.page.locator(".daily .box").first().waitFor();
   assert.equal(await dailyWord(), first.traditional);
   await app.page.locator(".daily").getByText("Add to my notebook").click();
@@ -54,8 +54,9 @@ test("the word of the day changes at midnight, follows the chosen level, and can
   await app.page.clock.setFixedTime(new Date(2026, 5, 11, 0, 10));
   await app.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await app.page.locator(".daily").getByText("Add to my notebook").waitFor();
-  assert.equal(await dailyWord(), dictionary.wordOfTheDay(dayNumber(2026, 5, 11))!.traditional);
+  assert.equal(await dailyWord(), dictionary.wordOfTheDay(dayNumber(2026, 5, 11), 1)!.traditional);
 
+  assert.deepEqual(await app.page.getByLabel("Level of the word of the day").locator("option").allTextContents(), [1, 2, 3, 4, 5, 6, 7].map((n) => `Level ${n}`));
   await app.page.getByLabel("Level of the word of the day").selectOption("Level 6");
   const hard = dictionary.wordOfTheDay(dayNumber(2026, 5, 11), 6)!;
   await app.page.locator(".daily").getByText(hard.english[0], { exact: true }).waitFor();

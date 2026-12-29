@@ -78,7 +78,7 @@ export class Dictionary {
   readonly #entries: RawEntry[];
   #decks?: string[][];
   /** Words that can be the word of the day, by level. */
-  readonly #pools = new Map<number | undefined, Card[]>();
+  readonly #pools = new Map<number, Card[]>();
   #byBopomofo?: Map<string, RawEntry[]>;
   readonly #stats: WordStats;
   readonly #byCharacters = new Map<string, RawEntry[]>();
@@ -169,12 +169,12 @@ export class Dictionary {
 
   /**
    * One word for each day, the same on every device, with none repeated until all have had a turn. `day` is any count that goes up
-   * by one a day. Without a level it comes from levels 2 to 4: useful, but not the first words everyone learns.
+   * by one a day.
    */
-  wordOfTheDay(day: number, level?: number): Card | undefined {
+  wordOfTheDay(day: number, level: number): Card | undefined {
     let pool = this.#pools.get(level);
     if (!pool) {
-      const ids = level ? this.decks()[level - 1] ?? [] : this.decks().slice(1, 4).flat();
+      const ids = this.decks()[level - 1] ?? [];
       // A particle or a lone character says little without a sentence around it.
       pool = ids.flatMap((id) => this.byId(id) ?? []).filter((c) => [...c.traditional].length > 1 && !MINOR.test(c.english[0]) && c.partsOfSpeech.some((p) => DAILY_USES.includes(p)));
       this.#pools.set(level, pool);

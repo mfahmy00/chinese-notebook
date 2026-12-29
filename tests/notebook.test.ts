@@ -136,7 +136,7 @@ test("a file that isn't a notebook is refused", () => {
   for (const text of ["{}", "null", "[1]", "hello"]) assert.throws(() => Notebook.load(text));
 });
 
-const sorting = (word: string, topic: Topic) => ({ id: card(word).id, topics: [topic], partsOfSpeech: ["adverb" as const], picture: "a photo" });
+const sorting = (word: string, topic: Topic) => ({ id: card(word).id, topics: [topic], partsOfSpeech: ["adverb" as const] });
 
 test("AI sorts what nobody has sorted, and the dictionary's linguistic use wins", () => {
   const notebook = new Notebook();
@@ -145,7 +145,7 @@ test("AI sorts what nobody has sorted, and the dictionary's linguistic use wins"
   assert.equal(notebook.toSort().length, 2);
   notebook.applySorting([sorting("銀行", "work & money"), sorting("你好", "everyday basics")]);
   const [bank, hello] = ["銀行", "你好"].map((w) => notebook.get(card(w).id)!);
-  assert.deepEqual([bank.topics, bank.topicsBy, bank.partsOfSpeech, bank.picture], [["work & money"], "ai", ["noun"], "a photo"]);
+  assert.deepEqual([bank.topics, bank.topicsBy, bank.partsOfSpeech], [["work & money"], "ai", ["noun"]]);
   assert.deepEqual(hello.partsOfSpeech, ["adverb"]);
   assert.equal(notebook.toSort().length, 0);
 });
@@ -167,7 +167,7 @@ test("a phrase is saved with its words, browsed as a sentence, and survives a ba
   const phrase = { ...card("回家"), id: "phrase|我想回家", traditional: "我想回家。", english: ["I want to go home."], partsOfSpeech: ["sentence" as const] };
   const part = { text: "回家", pinyin: "huí jiā", bopomofo: "", id: card("回家").id, meaning: "to return home" };
   const grammar = [{ point: "想 + verb", brief: "Wanting to." }];
-  notebook.recordSuggestion("i want to go home", { card: phrase, parts: [part], note: "To anyone.", literal: "I want return-home", grammar, topics: ["home"], picture: "house" });
+  notebook.recordSuggestion("i want to go home", { card: phrase, parts: [part], note: "To anyone.", literal: "I want return-home", grammar, topics: ["home"] });
   const copy = Notebook.load(notebook.save());
   assert.deepEqual(copy.browse({ topic: "home", use: "sentence" }).words[0].parts, [part]);
   assert.equal(copy.words()[0].topicsBy, "ai");
@@ -251,34 +251,10 @@ test("choosing no topic on one device isn't undone by AI on the other", () => {
   assert.deepEqual(agree(phone, laptop).get(card("銀行").id)!.topics, []);
 });
 
-test("two devices agree on a word's picture: the latest choice, or none", () => {
-  const bank = card("銀行").id;
-  const at = (n: number) => day(n).toISOString();
-  const [phone, laptop] = twoDevices();
-  phone.setPhoto(bank, { at: at(2), link: "a" }, day(2));
-  laptop.setPhoto(bank, { at: at(3), own: true }, day(3));
-  assert.deepEqual(agree(phone, laptop).get(bank)!.photo, { at: at(3), own: true });
-  phone.setPhoto(bank, null, day(4));
-  const none = agree(phone, laptop).get(bank)!;
-  assert.deepEqual([none.photo, none.noPicture], [undefined, true]);
-  laptop.setPhoto(bank, null, day(4));
-  laptop.setPhoto(bank, { at: at(5), link: "b" }, day(5));
-  assert.equal(agree(phone, laptop).get(bank)!.photo!.link, "b");
-});
-
-test("a picture found by itself doesn't outrank a topic chosen on another device", () => {
-  const bank = card("銀行").id;
-  const [phone, laptop] = twoDevices();
-  phone.categorize(bank, { topics: ["places"] }, day(2));
-  laptop.setPhoto(bank, { at: day(3).toISOString(), link: "a" }, day(3));
-  const both = agree(phone, laptop).get(bank)!;
-  assert.deepEqual([both.topics, both.photo!.link], [["places"], "a"]);
-});
-
 const suggestion = (note: string, inDepth: boolean) => ({
   card: { ...card("回家"), id: "phrase|我想回家", traditional: "我想回家", pinyin: inDepth ? "right" : "guessed", english: ["I want to go home"], partsOfSpeech: ["sentence" as const] },
   parts: [{ text: "回家", pinyin: "huí jiā", bopomofo: "", id: card("回家").id, meaning: "" }],
-  note, literal: inDepth ? "I want return-home" : "", grammar: inDepth ? [{ point: "想 + verb", brief: "Wanting." }] : [], topics: [], picture: inDepth ? "house" : "",
+  note, literal: inDepth ? "I want return-home" : "", grammar: inDepth ? [{ point: "想 + verb", brief: "Wanting." }] : [], topics: [],
 });
 
 test("AI's details replace a plain translation of the same phrase, never the other way round, on every device", () => {
@@ -288,7 +264,7 @@ test("AI's details replace a plain translation of the same phrase, never the oth
   phone.recordSuggestion("go home", suggestion("To anyone.", true), day(2));
   laptop.recordSuggestion("go home", suggestion("Translated by Google.", false), day(3));
   const both = agree(phone, laptop).words()[0];
-  assert.deepEqual([both.card.pinyin, both.note, both.literal, both.picture], ["right", "To anyone.", "I want return-home", "house"]);
+  assert.deepEqual([both.card.pinyin, both.note, both.literal], ["right", "To anyone.", "I want return-home"]);
   phone.recordSuggestion("go home", suggestion("Translated by Google.", false), day(4));
   assert.equal(phone.words()[0].note, "To anyone.");
 });
@@ -324,4 +300,14 @@ test("words can be browsed and sorted by level, together with other categories, 
   assert.deepEqual(notebook.browse({ level: "2" }).words.map((w) => w.card.traditional), ["銀行"]);
   assert.deepEqual([...notebook.browse({ use: "verb" }).levels], [["1", 1]]);
   assert.deepEqual(notebook.browse({ sort: "level" }).words.slice(0, 3).map((w) => w.card.traditional), ["愛", "銀行", "垃圾"]);
+});
+
+test("what earlier versions noted about pictures is left behind, so two devices agree again", () => {
+  const notebook = new Notebook();
+  notebook.record("bank", card("銀行"), day(1));
+  const old = JSON.parse(notebook.save());
+  Object.assign(old.words[0], { picture: "bank building", photo: { at: "x", own: true }, noPicture: false });
+  const loaded = Notebook.load(JSON.stringify(old));
+  assert.equal(loaded.fingerprint(), notebook.fingerprint());
+  assert.equal(loaded.words()[0].card.traditional, "銀行");
 });

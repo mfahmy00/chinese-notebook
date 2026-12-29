@@ -20,7 +20,7 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 
 **The main rule: the dictionary supplies facts, AI only sorts and explains.** AI can invent words and get tones wrong. So characters and pinyin never come from an AI reply, and every reply is checked before it is used.
 
-## Phrases, grammar and pictures
+## Phrases and grammar
 
 - **Dictionary first, then Google, then AI.** The first two are free. AI is asked only when someone taps "Go deeper with AI".
 - **Every AI answer can be sent back.** The person says what's wrong or asks a question, and the AI answers it and tries again. It is told not to change correct Chinese just to please. Feedback can be remembered, and is then followed in every later answer until it is forgotten in settings.
@@ -29,11 +29,12 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 - **Grammar lessons.** Each phrase lists up to three grammar points. Tapping one opens a lesson: the pattern, an explanation starting from your phrase, how English differs, examples and common mistakes. It is written once and kept. Translations and example sentences are kept on the device too, up to 500, so asking again is free.
 - **Chinese you look up is saved by itself** when you press Enter or paste it. English isn't, because one English word can have several answers.
 - **AI chooses topics first; you have the last word.** It never changes a topic you chose.
-- **Pictures appear by themselves**, from Wikimedia Commons, with credit. The AI says what the picture should show. You can swap it, use your own photo, or remove it.
+
+The app once found a picture for each word. That was taken out in December 2026, because the free photo libraries refuse too many requests to be relied on. Photos stored in accounts before then are no longer shown. They are removed when their account is deleted.
 
 ## How AI is connected
 
-The app talks to Claude directly with your own key, with no server in between. The key stays on the device, or encrypted in the person's account, and is left out of backups, and the page may contact only the AI service and the photo library. All of it is in `app/ai.ts`.
+The app talks to Claude directly with your own key, with no server in between. The key stays on the device, or encrypted in the person's account, and is left out of backups, and the page may contact only the AI service. All of it is in `app/ai.ts`.
 
 ## Free translation for visitors
 
@@ -49,12 +50,11 @@ People without an AI key get Google's translation, with nothing to set up.
 
 Optional. Without one, the app works as before and keeps words on the device.
 
-- **Nobody but the person can read their data, not even the site's owner.** Words, pictures and the AI key are locked on their device before they are sent. The server keeps a name, dates, sizes and scrambled text. The limit of that promise: whoever runs the site also supplies the app, so people still have to trust them to publish an honest one.
+- **Nobody but the person can read their data, not even the site's owner.** Words and the AI key are locked on their device before they are sent. The server keeps a name, dates, sizes and scrambled text. The limit of that promise: whoever runs the site also supplies the app, so people still have to trust them to publish an honest one.
 - **How it is locked** (`src/vault.ts`): a random secret encrypts the data (AES-256-GCM). The secret is stored wrapped by a key made from the password (PBKDF2, 600,000 rounds) and again by one made from the recovery code. The password itself is never sent.
 - **A forgotten password can't be reset by anyone.** The recovery code, shown once, is the only other way in.
 - **Each person has their own AI key**, or none. People without one use the free translation.
 - **Syncing** (`app/account.ts`): changes are sent after two seconds, and fetched when the app is opened or returned to. Two devices are merged, never overwritten: later choices win, and removed words stay removed.
-- **Pictures barely use the account's space.** Library photos are kept as a link, and each device fetches its own copy. Only a person's own photos are stored, up to 100 each, and they can turn that off. Pictures can also be turned off altogether.
 - **Accounts are never removed automatically.** The site notes when each was last used, and its owner can remove one by hand (see the README).
 - **Signing out clears the device.** It warns first if something hasn't been saved.
 - **Guessing** is stopped after 10 tries in 15 minutes from one address.
@@ -76,7 +76,7 @@ The app opens with only a search box, in the middle of the screen. The menu lead
 
 **Today** has the word of the day, today's review of your own words, and your recent words.
 
-- The word of the day is worked out from the date, so it needs no connection and is the same on every device. It comes from levels 2 to 4, or a level you choose. None repeats until all have had a turn, which takes years.
+- The word of the day is worked out from the date, so it needs no connection and is the same on every device. It comes from level 1, or another level you choose. None repeats until every suitable word of that level has had a turn.
 
 **Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook.
 
@@ -144,7 +144,6 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 ## Known limits
 
 - The prompts have not been run against the live AI yet. The tests use sample replies, good and bad, so they prove the checks work, not that the AI's Chinese is good.
-- The first photo found isn't always the best one, especially for feelings and ideas.
 - Words outside the official list (most of the dictionary) are sorted by their English definition. On words with known answers it got the main use right 86% of the time.
 - Some English words rank imperfectly: "phone" puts 致電 (to phone) and 手機 above 電話.
 - Common phrases can miss the common word: "go home" doesn't find 回家, because the dictionary defines it as "to return home". Asking the AI fixes this.
@@ -157,7 +156,7 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 
 1. **Core** (done): the functions, prompts and tests above.
 2. **First screen** (done): search box, word card, play buttons, recent words, backup, a notebook page to browse by category, and the iPhone Home Screen app.
-3. **AI, phrases, grammar and pictures** (done). Next: try the prompts on about 50 real phrases and improve them.
+3. **AI, phrases and grammar** (done). Next: try the prompts on about 50 real phrases and improve them.
    - **Accounts and syncing** (done).
 4. **Review** (done): quizzes that bring words back at growing gaps, led by the words you look up most.
 5. **Your other ideas.**
@@ -165,7 +164,6 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 ## Data credits
 
 - [LXGW WenKai TC](https://github.com/lxgw/LxgwWenkaiTC), the handwriting-style font, SIL Open Font License.
-- [Wikimedia Commons](https://commons.wikimedia.org), photos under each photographer's licence, credited beside each picture.
 - [pinyin-pro](https://github.com/zh-lx/pinyin-pro), MIT, for the pinyin of free translations.
 - [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, through the `cedict-json` package. Credit is required if the app is shared.
 - Taiwan's [TBCL word list](https://coct.naer.edu.tw) of 14,425 words, by the National Academy for Educational Research, for levels. Taken from [a copy on GitHub](https://github.com/nutchanonj/TOCFL_14425_vocab_list), which names no licence. A revised list of 13,290 words came out in 2026 and isn't used yet.

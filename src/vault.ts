@@ -82,10 +82,3 @@ export async function unseal<T>(vault: CryptoKey, text: string, label: string): 
   const bytes = await squeeze(await unlock(await cipherKey(vault, "data"), text, label), new DecompressionStream("gzip"));
   return JSON.parse(new TextDecoder().decode(bytes));
 }
-
-/** A picture's name on the server. It says nothing about which word it belongs to. */
-export async function hiddenName(vault: CryptoKey, id: string): Promise<string> {
-  const key = await crypto.subtle.deriveKey(hkdf("names"), vault, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"]);
-  const mark = new Uint8Array(await crypto.subtle.sign("HMAC", key, encode(id)));
-  return Array.from(mark.subarray(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
-}
