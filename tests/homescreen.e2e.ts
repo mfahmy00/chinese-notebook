@@ -94,11 +94,32 @@ test("an update arrives by itself, without fetching the dictionary again or losi
   edit("sw.js", /\["\.\/","[^"]+"\]/, '["./","version2"]');
   site.requests.length = 0;
   await page.goto(site.url);
-  await until(page, async () => (await (await caches.open("chinese-notebook")).keys()).some((r) => r.url.endsWith("checked=version2")));
-  await page.reload();
-  assert.equal(await page.title(), "Version 2");
+  // Opened once and left alone, it moves to the new version.
+  await page.waitForFunction(() => document.title === "Version 2");
   assert.equal(site.requests.includes("dictionary.txt"), false);
   await page.locator("#to-today").click();
+  await page.locator("#saved").getByText("銀行").waitFor();
+});
+
+test("an update waits while a word is being read, and is found when the app is returned to", async (t) => {
+  const site = await host();
+  cleanUp(t, site.clean);
+  const page = await (await browser.newContext()).newPage();
+  page.setDefaultTimeout(15_000);
+  await page.goto(site.url);
+  await stored(page);
+  await lookUp(page, "bank", "銀行");
+  const edit = (file: string, from: string | RegExp, to: string) => writeFileSync(join(site.folder, file), readFileSync(join(site.folder, file), "utf8").replace(from, to));
+  edit("index.html", /<title>.*<\/title>/, "<title>Version 2</title>");
+  edit("sw.js", /\["\.\/","[^"]+"\]/, '["./","version2"]');
+  // The app was never closed, only left and returned to.
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await until(page, async () => (await (await caches.open("chinese-notebook")).keys()).some((r) => r.url.endsWith("checked=version2")));
+  await page.waitForTimeout(1500);
+  assert.notEqual(await page.title(), "Version 2");
+  assert.equal(await page.locator(".word-page").count(), 1);
+  await page.locator("#to-today").click();
+  await page.waitForFunction(() => document.title === "Version 2");
   await page.locator("#saved").getByText("銀行").waitFor();
 });
 

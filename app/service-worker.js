@@ -44,7 +44,21 @@ addEventListener("activate", (event) => {
     const wanted = new Set([...CORE.map(key), ...FONTS.map((path) => new URL(path, registration.scope).href)]);
     for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
     await clients.claim();
+    // Pages know how to move to the new version at a good moment. Ones from before they learned to don't answer, and would show the
+    // old version until closed, so those sitting on the opening page are opened again from here.
+    const pages = await clients.matchAll({ type: "window", includeUncontrolled: true });
+    await Promise.all(pages.filter((client) => !client.url.includes("#")).map(async (client) => {
+      // Not waited for: the page can't load until this step has finished.
+      if (!(await answers(client))) client.navigate(client.url).catch(() => {});
+    }));
   })());
+});
+
+const answers = (client) => new Promise((resolve) => {
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => resolve(true);
+  client.postMessage("new version", [port2]);
+  setTimeout(() => resolve(false), 1000);
 });
 
 addEventListener("fetch", (event) => {

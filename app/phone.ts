@@ -4,9 +4,41 @@ export const onApplePhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (nav
 /** True when opened from the Home Screen instead of in a browser tab. */
 export const onHomeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
+const canStore = import.meta.env.PROD && "serviceWorker" in navigator;
+
 /** Stores the app on the device, so it opens without a connection. Nothing breaks where this isn't supported. */
 export function keepOffline(): void {
-  if (import.meta.env.PROD && "serviceWorker" in navigator) navigator.serviceWorker.register("./sw.js").catch(() => {});
+  if (canStore) navigator.serviceWorker.register("./sw.js").catch(() => {});
+}
+
+/**
+ * Moves to a new version by itself once it has been downloaded. It waits until nothing is being read, typed or answered.
+ * An app on the Home Screen can stay open for days, so it also looks for one each time it is returned to.
+ */
+export function followUpdates(isIdle: () => boolean): void {
+  if (!canStore) return;
+  const { serviceWorker } = navigator;
+  // On a first visit the app is stored for the first time, which is not an update.
+  let running = Boolean(serviceWorker.controller);
+  let waiting = false;
+  const move = () => {
+    if (!waiting || !isIdle()) return;
+    waiting = false;
+    location.reload();
+  };
+  serviceWorker.addEventListener("message", (event) => event.ports[0]?.postMessage("understood"));
+  serviceWorker.startMessages();
+  serviceWorker.addEventListener("controllerchange", () => {
+    waiting = running;
+    running = true;
+    move();
+  });
+  addEventListener("hashchange", move);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    move();
+    void serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
+  });
 }
 
 /**

@@ -19,7 +19,7 @@ import { exampleSentences, goDeeper, type Host, translate, translation } from ".
 import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
 import { cardsView, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
-import { giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
+import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
 import type { Answer, FromWorker, Jobs, ToWorker } from "./worker.ts";
 
@@ -586,6 +586,7 @@ const checkGoogle = () => void findGoogle().then((changed) => {
   showSaved();
   if (!location.hash) showMain();
 });
+followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash === "#flashcards"));
 checkGoogle();
 addEventListener("online", checkGoogle);
 document.addEventListener("visibilitychange", () => {
