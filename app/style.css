@@ -223,6 +223,17 @@ summary { min-height: 1.75rem; }
 .grades .main { background: var(--blue); color: var(--on-blue); }
 .grades small { display: block; }
 .grades .main small { color: inherit; }
+.no-bopomofo .square { grid-template-columns: var(--size); }
+.no-bopomofo { column-gap: .6rem; }
+.listen { display: grid; justify-items: center; gap: .75rem; padding: 1rem 0; }
+.word-page .listen .listen-again { width: 5.5rem; height: 5.5rem; padding: 0 0 0 .3rem; font-size: 2rem; border-radius: 50%; }
+.today-count { color: var(--blue); margin-top: .25rem; }
+.play:has(> .back) { align-items: baseline; gap: .5rem 1.25rem; }
+.options > .quiet { margin-bottom: 1rem; }
+.options section { padding-bottom: 1.25rem; }
+.options .field + .field { margin-top: 1rem; }
+.options select { font: inherit; color: var(--ink); background: var(--page); border: 2px solid var(--grid); border-radius: 4px; padding: .5rem; min-height: 2.75rem; width: 100%; }
+.options h1 { margin-top: 0; }
 /* Anki's four answers, always side by side so each stays in the same place. */
 .four { display: grid; grid-template-columns: repeat(4, 1fr); }
 .four button { padding-inline: .15rem; line-height: 1.25; }

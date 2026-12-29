@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
 import { Notebook } from "../src/notebook.ts";
-import { checkAnswer, cluesFor, gapLabel, type Grade, GRADES, isDue, leftOver, lineUp, pack, pickForQuiz, questionFor, type Reviewed, schedule, unpack, whenDue } from "../src/review.ts";
+import { checkAnswer, cluesFor, faceFor, gapLabel, type Grade, GRADES, isDue, leftOver, lineUp, pack, pickForQuiz, questionFor, type Reviewed, schedule, unpack, whenDue } from "../src/review.ts";
 
 const dictionary = loadDictionary();
 const card = (word: string) => dictionary.readings(word)[0];
@@ -228,4 +228,27 @@ test("a backup carries quiz progress, and the newest progress wins", () => {
 test("a typed sentence is marked without fussing over punctuation", () => {
   const phrase = { ...card("回家"), traditional: "你好，我想回家。", simplified: "你好，我想回家。", pinyin: "nǐ hǎo wǒ xiǎng huí jiā", bopomofo: "ㄋㄧˇ ㄏㄠˇ ㄨㄛˇ ㄒㄧㄤˇ ㄏㄨㄟˊ ㄐㄧㄚ" };
   for (const typed of ["你好我想回家", "你好,我想回家.", "ni3 hao3, wo3 xiang3 hui2 jia1.", "Nǐ hǎo, wǒ xiǎng huí jiā!"]) assert.equal(checkAnswer(phrase, typed), "right", typed);
+});
+
+test("aiming to remember more brings words back sooner, in proportion", () => {
+  const review = after("good", "good", "good", "good");
+  const gap = (retention: number) => schedule("x", { review }, "good", new Date(review.due), retention).interval;
+  const [low, usual, high] = [0.85, 0.9, 0.95].map(gap);
+  assert.ok(high < usual * 0.55 && low > usual * 1.5, `${low} ${usual} ${high}`);
+});
+
+test("a question starts from the side chosen, unless the English would give the answer away", () => {
+  const word = (w: string) => ({ card: card(w) });
+  assert.deepEqual((["chinese", "english", "sound", "turns"] as const).map((side) => faceFor(word("電話"), side)), ["read", "write", "listen", "read"]);
+  assert.equal(faceFor(word("唸"), "english"), "read");
+});
+
+test("cards from the first day of Anki's scheduler, without their first day noted, still open", () => {
+  const seconds = day(1).getTime() / 1000;
+  const known = unpack([seconds, 8, 5, 2, 0, 8.3]);
+  assert.deepEqual([known.interval, known.state, known.first], [8, "review", undefined]);
+  const learning = unpack([seconds, 0, 5, 1, 0, 2.3, 10, 1, 0]);
+  assert.deepEqual([learning.due, learning.step, learning.state, learning.first], [new Date(day(1).getTime() + 600_000).toISOString(), 1, "learning", undefined]);
+  assert.equal(pack(known).length, 6);
+  assert.equal(pack(learning).length, 9);
 });

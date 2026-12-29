@@ -223,3 +223,57 @@ test("a notebook from before Anki's scheduler opens with its progress", async ()
   await app.page.locator(".levels a").nth(1).getByText("1 to review").waitFor();
   assert.deepEqual(app.errors, []);
 });
+
+const withOptions = (study: object) => app.page.evaluate((study) => localStorage.setItem("chinese-notebook-prefs", JSON.stringify({ wishes: [], daily: 1, study, at: "2026-01-01T00:00:00.000Z" })), study);
+
+test("a quiz follows the options: English first, round size and daily limit", async () => {
+  await withOptions({ quizzes: "english", round: 5, fresh: 10 });
+  await begin(words("銀行", "吃", "水", "書", "電話", "手機", "朋友", "學校", "老師", "學生", "貓", "狗"), day(1, 22));
+  await app.page.getByRole("heading", { name: "10 words to review" }).waitFor();
+  await button("Review 5").click();
+  await app.page.getByText("5 new").waitFor();
+  await answer().waitFor();
+  for (let i = 0; i < 5; i++) {
+    await button("I don't know").click();
+    await button("Easy").click();
+  }
+  await button("Keep going (5 left)").click();
+  for (let i = 0; i < 5; i++) {
+    await button("I don't know").click();
+    await button("Easy").click();
+  }
+  await app.page.getByText("That's your 10 new words for today").waitFor();
+  await app.page.getByText("Back to Today").click();
+  await app.page.getByText("You're done for today.").waitFor();
+  await button("2 more new words").click();
+  await app.page.getByText("2 new").waitFor();
+  assert.deepEqual(app.errors, []);
+});
+
+test("an answer in a quiz can be taken back, with what was typed", async () => {
+  await begin(readyToWrite(), day(20));
+  await button("Start review").click();
+  await answer().fill("shouji");
+  await answer().press("Enter");
+  await button("Again").click();
+  await app.page.getByText("1 learning").waitFor();
+  await button("Undo").click();
+  await app.page.getByText("You typed “shouji”").waitFor();
+  await button("Good").click();
+  await app.page.getByText("You remembered every one.").waitFor();
+  const { review } = await saved("電話");
+  assert.deepEqual([review!.lapses, review!.reps], [0, 4]);
+  await button("Undo").click();
+  await app.page.getByText("1 to review").waitFor();
+  assert.equal((await saved("電話")).review!.reps, 3);
+});
+
+test("a quiz can ask by sound", async () => {
+  await withOptions({ quizzes: "sound" });
+  await begin(words("銀行"), day(1));
+  await button("Start review").click();
+  await button("Play the word again").waitFor();
+  assert.doesNotMatch(await app.page.locator("#main").innerHTML(), /銀|háng|bank/);
+  await button("Show answer").click();
+  assert.match(await shown(), /háng/);
+});

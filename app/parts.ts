@@ -1,5 +1,6 @@
 import type { Card } from "../src/dictionary.ts";
 import { gapLabel, type Grade, GRADES, type Reviewed, schedule } from "../src/review.ts";
+import { prefs, type Spelling } from "./prefs.ts";
 import { speak } from "./voice.ts";
 
 export type Child = Node | string | null | false | undefined;
@@ -38,9 +39,10 @@ export const playButtons = (card: Card) =>
 
 /**
  * Each character in a practice-book square, with bopomofo down its right side and pinyin below.
- * A quiz hides the sound, or everything. Hidden parts are left out of the page, but keep their space.
+ * A quiz hides the sound, or everything. Hidden parts are left out of the page, but keep their space. Someone who reads only one of
+ * the two spellings can have the other left out altogether.
  */
-export function characters(card: Card, show: "all" | "characters" | "nothing" = "all"): HTMLElement {
+export function characters(card: Card, show: "all" | "characters" | "nothing" = "all", spelling: Spelling = "both"): HTMLElement {
   const chars = [...card.traditional];
   const bopomofo = card.bopomofo.split(" ");
   const pinyin = card.pinyin.split(" ");
@@ -50,21 +52,21 @@ export function characters(card: Card, show: "all" | "characters" | "nothing" = 
   if (count !== pinyin.length) {
     return h("div", { class: "plain-word" },
       h("p", { class: "han", lang: "zh-Hant" }, show === "nothing" ? "\u00a0" : card.traditional),
-      show === "all" && h("p", {}, card.pinyin), show === "all" && h("p", { class: "han" }, card.bopomofo));
+      show === "all" && spelling !== "bopomofo" && h("p", {}, card.pinyin), show === "all" && spelling !== "pinyin" && h("p", { class: "han" }, card.bopomofo));
   }
   let i = 0;
-  return h("div", { class: "squares", "data-count": count > 5 ? "many" : String(count) }, ...chars.map((char) => {
+  return h("div", { class: `squares${spelling === "pinyin" ? " no-bopomofo" : ""}`, "data-count": count > 5 ? "many" : String(count) }, ...chars.map((char) => {
     if (!isSounded(char)) return char.trim() ? h("span", { class: "han mark" }, char) : null;
     const [sound, spelled] = [bopomofo[i], pinyin[i]];
     i++;
     const [, dot, symbols, tone] = sound.match(/^(˙?)(.*?)([ˊˇˋ]?)$/)!;
     return h("div", { class: "square" },
       h("span", { class: "han box", lang: "zh-Hant" }, show !== "nothing" && char),
-      show === "all"
+      spelling !== "pinyin" && (show === "all"
         ? h("span", { class: "han bopomofo", role: "img", "aria-label": sound },
             dot && h("i", { class: "dot" }, dot), ...[...symbols].map((s) => h("i", {}, s)), tone && h("i", { class: "tone" }, tone))
-        : h("span", { class: "bopomofo" }),
-      h("span", { class: "pinyin" }, show === "all" ? spelled : "\u00a0"));
+        : h("span", { class: "bopomofo" })),
+      spelling !== "bopomofo" && h("span", { class: "pinyin" }, show === "all" ? spelled : "\u00a0"));
   }));
 }
 
@@ -76,7 +78,15 @@ export const gradeButtons = (card: Card, word: Reviewed, grade: (g: Grade) => vo
   const now = new Date();
   return h("div", { class: "grades four" }, ...GRADES.map((g, i) =>
     h("button", { type: "button", class: g === suggested ? "main" : "", title: ANSWERS[g][1], "data-key": String(i + 1), "data-focus": g === suggested, click: () => grade(g) },
-      ANSWERS[g][0], h("small", {}, gapLabel(schedule(card.id, word, g, now), now)))));
+      ANSWERS[g][0], h("small", {}, gapLabel(schedule(card.id, word, g, now, prefs().study.retention), now)))));
 };
 /** Said below a new word's question only. Choosing Hard for a forgotten word is the mistake that spoils the timing most. */
 export const gradeHint = (word: Reviewed) => !word.review && h("p", { class: "quiet hint" }, "Then say how it went. If you forgot, choose Again, even if it was close. Hard means you remembered.");
+
+/** Shown in place of the word when only its sound is asked about. Someone who can't hear it can still go on. */
+export const listenTo = (play: () => void, showCharacters: () => void) =>
+  h("div", { class: "listen" },
+    h("button", { type: "button", class: "action listen-again", "aria-label": "Play the word again", "data-key": "r", click: (event) => { event.stopPropagation(); play(); } }, "▶"),
+    h("button", { type: "button", class: "link", click: (event) => { event.stopPropagation(); showCharacters(); } }, "Can't hear it? Show the characters"));
+/** Takes back the last answer. */
+export const undoButton = (undo: (() => void) | null) => undo && h("button", { type: "button", class: "link", "data-key": "z", click: undo }, "Undo");

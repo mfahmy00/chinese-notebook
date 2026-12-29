@@ -2,7 +2,8 @@ import { type Browse, type Notebook, type SavedWord, type SortBy, UNSORTED } fro
 import { pickForQuiz } from "../src/review.ts";
 import { type Child, h, levelBadge, wordLink } from "./parts.ts";
 import { lessonLink } from "./grammar-page.ts";
-import { QUIZ_SIZE, startQuiz } from "./quiz.ts";
+import { prefs } from "./prefs.ts";
+import { startQuiz } from "./quiz.ts";
 
 const PAGE = "#notebook";
 export const onNotebookPage = () => location.hash === PAGE || location.hash.startsWith(`${PAGE}?`);
@@ -83,7 +84,7 @@ export function notebookView(notebook: Notebook, redraw: () => void): Child[] {
       h("div", { class: "list-top" },
         h("h1", {}, chosen || "All words", " ", h("span", { class: "count" }, String(words.length))),
         h("label", { class: "sort" }, "Sort ", sort),
-        words.length > 0 && h("button", { type: "button", class: "action", click: () => startQuiz(pickForQuiz(words, new Date(), QUIZ_SIZE, true), redraw) }, "Quiz these")),
+        words.length > 0 && h("button", { type: "button", class: "action", click: () => startQuiz(pickForQuiz(words, new Date(), prefs().study.round, true), redraw) }, "Quiz these")),
       words.length
         ? h("ul", { class: "entries" }, ...words.map(entry))
         : h("p", {}, "No words match these choices. ", h("a", { href: PAGE }, "Show all words"))))];

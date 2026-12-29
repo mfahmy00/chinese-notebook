@@ -87,7 +87,7 @@ The app opens with only a search box, in the middle of the screen. The menu lead
 
 **Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook. Tapping a sentence takes it apart word by word, and each word can be added too.
 
-- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Ten at a time: those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
+- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Each round has those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
 - **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
 
 ## The notebook page
@@ -103,9 +103,28 @@ Every saved word in one place. Choose a topic, a linguistic use, or both: "food 
 - Progress from before was carried over with the formula Anki uses for its own older cards. Each word stayed due when it was.
 - A typed answer suggests one of the four, and you can choose another.
 - **Looking a saved word up again counts as a sign you forgot it**, so it goes back into the quiz. The words you look up most are asked first.
-- Questions take turns. Reading: see the characters, recall the sound and meaning. Writing: see the English, type the Chinese in characters, pinyin or bopomofo.
+- Questions take turns, unless another kind is chosen. Reading: see the characters, recall the sound and meaning. Writing: see the English, type the Chinese in characters, pinyin or bopomofo.
 - A right sound with a wrong tone is pointed out, and Hard is suggested. If you type no tones it counts as right, with a reminder.
-- Ten words at a time. Each topic can also be quizzed on its own. Extra practice on the same day hardly changes a gap.
+- Rounds of ten, or another size (see Study options). Each topic can also be quizzed on its own. Extra practice on the same day hardly changes a gap.
+
+## Study options
+
+One page (`app/options.ts`), reached from Flashcards and Today. The choices follow the person to their other devices.
+
+| Option | Usual | Notes |
+|---|---|---|
+| New words a day | 20 | Across all levels. Flashcards and the notebook's quizzes each get this many. |
+| Reviews a day | 200 | Words still being learned are never held back. |
+| What a flashcard starts with | Chinese | Or English, sound only, or Chinese and English in turn. |
+| What a quiz starts with | In turn | English means typing the Chinese. |
+| Words in a round | 10 | Up to everything for today. |
+| Pronunciation | Both | Or pinyin or bopomofo alone. |
+| Sound | On request | Or by itself when the answer shows, in the chosen accent. |
+| How much to remember | 90% | FSRS's target. 95% makes gaps less than half as long. |
+
+- **What was done today is worked out from the words themselves**, not kept as a count, so it is right on every device. Someone who reaches a limit can go past it for that day.
+- **A word has one schedule**, whichever side it is asked from.
+- **Undo** takes answers back one by one within a round, with a link or the Z key. The notebook remembers which answers were taken back for two months, because another device may already have one and would otherwise bring it back.
 
 ## On the iPhone Home Screen
 

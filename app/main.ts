@@ -11,12 +11,13 @@ import { aiSettings, forgetAi } from "./ai.ts";
 import { forgetAnswers } from "./answers.ts";
 import { characters, type Child, h, levelBadge, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
-import { forgetPrefs } from "./prefs.ts";
+import { forgetPrefs, NO_LIMIT, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
 import { examplesFor } from "./examples.ts";
 import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
-import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
+import { onOptionsPage, optionsLink, optionsView } from "./options.ts";
+import { dueWords, heldBack, onQuizPage, quizView, startQuiz } from "./quiz.ts";
 import { cardsView, onCards, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
@@ -266,16 +267,19 @@ function reviewPanel(): Child[] {
       h("p", {}, "Search any way you like. Choose the word you meant and it goes into your notebook, and comes back here to review."),
       h("div", { class: "chips" }, ...["bank", "I want to go home", "銀行", "yin2 hang2", "ㄧㄣˊ ㄏㄤˊ"].map(tryButton))];
   }
-  const due = pickForQuiz(words, now, Infinity);
+  const due = dueWords(notebook);
+  const { round } = prefs().study;
   const start = (early: boolean, label: string) =>
-    h("div", { class: "play" }, h("button", { type: "button", class: "action", click: () => startQuiz(pickForQuiz(words, now, QUIZ_SIZE, early), showMain) }, label));
+    h("div", { class: "play" }, h("button", { type: "button", class: "action", click: () => startQuiz(early ? pickForQuiz(words, now, round, true) : dueWords(notebook, round), showMain) }, label));
   if (due.length) {
     return [h("h2", { class: "title" }, due.length === 1 ? "1 word to review" : `${due.length} words to review`),
       h("p", {}, "Words come back at growing gaps as you remember them, and sooner if you look them up again."),
-      start(false, due.length > QUIZ_SIZE ? `Review ${QUIZ_SIZE}` : "Start review")];
+      start(false, due.length > round ? `Review ${round}` : "Start review"), h("p", {}, optionsLink())];
   }
+  const held = heldBack(notebook, () => startQuiz(dueWords(notebook, round), showMain));
+  if (held.length) return [h("h2", { class: "title" }, "You're done for today."), ...held];
   const next = pickForQuiz(words, now, 1, true)[0].review!.due;
-  return [h("h2", { class: "title" }, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, "Practice anyway")];
+  return [h("h2", { class: "title" }, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, round === NO_LIMIT ? "Practice them all anyway" : "Practice anyway"), h("p", {}, optionsLink())];
 }
 
 // ------------------------------------------------------------------ Word page
@@ -423,7 +427,7 @@ async function restore(event: Event): Promise<void> {
 function showSaved(): void {
   const words = notebook.words();
   document.querySelector("#total")!.textContent = words.length ? String(words.length) : "";
-  const due = pickForQuiz(words, new Date(), Infinity).length;
+  const due = dueWords(notebook).length;
   document.querySelector("#due")!.textContent = due ? String(due) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
@@ -462,13 +466,14 @@ function showMain(): void {
   const today = onTodayPage();
   const browsing = onNotebookPage();
   const settings = onSettingsPage();
+  const options = onOptionsPage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : options ? optionsView(cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
     words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
-  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || lesson !== null || signing || input.value.trim()));
+  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || options || lesson !== null || signing || input.value.trim()));
   document.body.classList.toggle("browsing", browsing);
   document.body.classList.toggle("home", atHome());
   // Flashcards are only for studying: no search box, word list or anything else around them.
@@ -526,7 +531,7 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
+  if (!openWordId() && !onOptionsPage()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
   showMain();
   scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
@@ -554,7 +559,7 @@ void startAccounts({
     void refreshWords();
     showSaved();
     // The Today page and notebook show the new words at once. Anything being read or typed is left alone.
-    if (onNotebookPage() || onTodayPage()) showMain();
+    if (onNotebookPage() || onTodayPage() || onOptionsPage()) showMain();
   },
 });
 /** Checked again whenever the app is returned to, since it can stay open for days. */

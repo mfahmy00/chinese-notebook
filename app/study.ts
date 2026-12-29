@@ -1,18 +1,19 @@
 // The Today page, with the word of the day and today's review, and the separate Flashcards section.
 import { type Card, LEVELS } from "../src/dictionary.ts";
-import type { Notebook } from "../src/notebook.ts";
-import { deckProgress, type Grade, leftOver, lineUp, pickCards, whenDue } from "../src/review.ts";
+import type { Before, Notebook } from "../src/notebook.ts";
+import { cluesFor, deckProgress, faceFor, type Grade, isDue, leftOver, lineUp, pickCards, whenDue } from "../src/review.ts";
 import { changed } from "./account.ts";
 import { aiSettings } from "./ai.ts";
 import { examplesFor } from "./examples.ts";
-import { characters, type Child, gradeButtons, gradeHint, h, playButtons, wordLink } from "./parts.ts";
-import { prefs, setPrefs } from "./prefs.ts";
+import { allowed, optionsLink, pastLimit } from "./options.ts";
+import { characters, type Child, gradeButtons, gradeHint, h, listenTo, notify, playButtons, undoButton, wordLink } from "./parts.ts";
+import { NO_LIMIT, prefs, setPrefs } from "./prefs.ts";
+import { speak } from "./voice.ts";
 import type { Jobs } from "./worker.ts";
 
 const TODAY = "#today";
 const FLASHCARDS = "#flashcards";
 const CARDS = /^#cards=([1-7])$/;
-const AT_ONCE = 10;
 
 export const onTodayPage = () => location.hash === TODAY;
 const levelIn = (hash: string) => Number(hash.match(CARDS)?.[1] ?? 0);
@@ -37,7 +38,13 @@ const today = (now = new Date()) => Math.floor(Date.UTC(now.getFullYear(), now.g
 
 let decks: string[][] | null = null;
 let daily: { key: string; card: Card } | null = null;
-type Session = { level: number; queue: Card[]; total: number; forgotten: Map<string, Card>; shown: boolean };
+type Session = {
+  level: number; queue: Card[]; total: number; forgotten: Map<string, Card>;
+  /** Whether the card is turned over, its word was already said by itself, and its characters are shown although it asks by sound. */
+  shown: boolean; said: boolean; peeked: boolean;
+  /** How things were before each answer, so answers can be taken back one by one. */
+  past: { queue: Card[]; forgotten: Map<string, Card>; before: Before }[];
+};
 let session: Session | null = null;
 /** Work already asked of the dictionary, so drawing the page twice doesn't ask twice. */
 const asked = new Set<string>();
@@ -113,7 +120,10 @@ function levels(host: StudyHost): Child[] {
   if (!session?.queue.length) session = null;
   const now = new Date();
   const progress = (id: string) => host.notebook().progress(id);
-  return [h("h1", {}, "Flashcards"), h("p", { class: "quiet" }, "Choose a level. The most common words come first."),
+  const { fresh, reviews } = host.notebook().doneToday("cards", now);
+  const limit = prefs().study.fresh;
+  return [h("div", { class: "panel-top" }, h("h1", {}, "Flashcards"), optionsLink()), h("p", { class: "quiet" }, "Choose a level. The most common words come first."),
+    h("p", { class: "today-count" }, `Today: ${fresh}${limit === NO_LIMIT ? "" : ` of ${limit}`} new, ${reviews} reviewed`),
     decks ? h("ul", { class: "levels" }, ...decks.map((deck, i) => {
       const { seen, learned, due } = deckProgress(deck, progress, now);
       return h("li", {}, h("a", { href: `#cards=${i + 1}` },
@@ -126,21 +136,34 @@ function levels(host: StudyHost): Child[] {
 
 const back = () => h("a", { class: "back", href: FLASHCARDS }, "All levels");
 
+/** The next cards of a level that today's limits allow. */
+const nextCards = (host: StudyHost, level: number, limit = Infinity) =>
+  pickCards(decks![level - 1], (id) => host.notebook().progress(id), new Date(), limit, allowed(host.notebook(), "cards"));
+
+/** What to say once there is nothing left to show: either the day's limit was reached, or all is done. */
+function whatIsLeft(host: StudyHost, level: number): Child[] {
+  const words = decks![level - 1].map((id) => host.notebook().progress(id));
+  const now = new Date();
+  // Whatever is still due wasn't offered, so a limit is holding it back.
+  return pastLimit(host.notebook(), "cards", { fresh: words.filter((w) => !w.review).length, reviews: words.filter((w) => w.review && isDue(w, now)).length },
+    () => { session = null; host.redraw(); });
+}
+
 function begin(host: StudyHost, level: number): void {
   if (!decks) return fetchDecks(host);
-  const ids = pickCards(decks[level - 1], (id) => host.notebook().progress(id), new Date(), AT_ONCE);
+  const ids = nextCards(host, level, prefs().study.round);
   fetchOnce(host, `cards ${level}`, async () => {
     const queue = await host.work("cards", { ids });
     if (!queue) return false;
-    session = { level, queue, total: queue.length, forgotten: new Map(), shown: false };
+    session = { level, queue, total: queue.length, forgotten: new Map(), shown: false, said: false, peeked: false, past: [] };
     return true;
   });
 }
 
-function finished(host: StudyHost, { level, total, forgotten }: Session): Child[] {
+function finished(host: StudyHost, { level, total, forgotten }: Session, undo: Child): Child[] {
   const missed = [...forgotten.values()];
   const unsaved = missed.filter((c) => !host.notebook().get(c.id));
-  const more = pickCards(decks![level - 1], (id) => host.notebook().progress(id), new Date(), 1).length > 0;
+  const more = nextCards(host, level, 1).length > 0;
   return [
     h("h1", {}, missed.length ? `${total - missed.length} of ${total} remembered first time` : "You remembered every one."),
     missed.length > 0 && h("p", {}, "These slipped, so they come back soonest:"),
@@ -151,7 +174,8 @@ function finished(host: StudyHost, { level, total, forgotten }: Session): Child[
       host.save();
       host.redraw();
     } }, unsaved.length === 1 ? "Add it to my notebook" : "Add them to my notebook")),
-    h("div", { class: "play" }, more && h("button", { type: "button", class: "action", "data-focus": true, click: () => { session = null; host.redraw(); } }, `More of Level ${level}`), back()),
+    h("div", { class: "play" }, more && h("button", { type: "button", class: "action", "data-focus": true, click: () => { session = null; host.redraw(); } }, `More of Level ${level}`), back(), undo),
+    ...(more ? [] : whatIsLeft(host, level)),
   ];
 }
 
@@ -165,34 +189,56 @@ export function cardsView(host: StudyHost): Child[] {
   }
   const current = session;
   if (!current.total) {
+    const left = whatIsLeft(host, level);
+    if (left.length) return [h("h1", {}, "That's enough for today."), ...left, back()];
     const { next } = deckProgress(decks![level - 1], (id) => host.notebook().progress(id), new Date());
     return [h("h1", {}, `You're up to date with Level ${level}.`), h("p", {}, next ? `More to review ${whenDue(next, new Date())}.` : ""), back()];
   }
-  if (!current.queue.length) return finished(host, current);
 
   const progress = (c: Card) => host.notebook().progress(c.id);
+  const show = (change: Partial<Session>) => { Object.assign(current, change); host.redraw(); scrollTo(0, 0); };
+  const undo = undoButton(current.past.length ? () => {
+    const { queue, forgotten, before } = current.past.pop()!;
+    host.notebook().undo(queue[0].id, before);
+    host.save();
+    // The answer is shown again, ready for another choice.
+    show({ queue, forgotten, shown: true, said: true, peeked: false });
+  } : null);
+  if (!current.queue.length) return finished(host, current, undo);
+
   const [card] = current.queue;
+  const { accent, autoplay, spelling, cards, retention } = prefs().study;
+  const face = faceFor({ card, ...progress(card) }, cards);
+  const say = (tell = (_: string) => {}) => speak(card, accent, tell);
   const grade = (g: Grade) => {
+    current.past.push({ queue: [...current.queue], forgotten: new Map(current.forgotten), before: host.notebook().before(card.id) });
     if (g === "again") current.forgotten.set(card.id, card);
-    current.shown = false;
     const now = new Date();
     // A word still being learned stays in the round until its steps are done.
-    if (host.notebook().study(card.id, g, now).interval) current.queue.shift();
+    if (host.notebook().study(card.id, g, now, retention).interval) current.queue.shift();
     current.queue = lineUp(current.queue, progress, now);
     host.save();
-    host.redraw();
-    scrollTo(0, 0);
+    show({ shown: false, said: false, peeked: false });
   };
-  const turn = () => { current.shown = true; host.redraw(); scrollTo(0, 0); };
+  const turn = () => {
+    show({ shown: true });
+    if (autoplay && face !== "listen") say();
+  };
+  if (face === "listen" && !current.shown && !current.said) {
+    current.said = true;
+    say();
+  }
+  const front = face === "listen" && !current.peeked ? [h("p", { class: "clue" }, "Listen. What does it mean?"), listenTo(() => say(notify), () => show({ peeked: true }))]
+    : face === "write" ? [h("p", { class: "clue" }, cluesFor(card).join("; ")), characters(card, "nothing", spelling)]
+      : [characters(card, "characters", spelling)];
   return [
-    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${leftOver(current.queue.map(progress))}`), h("a", { href: FLASHCARDS }, "Stop here")),
+    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${leftOver(current.queue.map(progress))}`), h("span", { class: "row" }, undo, h("a", { href: FLASHCARDS }, "Stop here"))),
     // The whole card can be tapped, like turning over a paper one. The button does the same for keyboards and screen readers.
     h("article", { class: `word-page flashcard${current.shown ? "" : " face-down"}`, click: current.shown ? undefined : turn },
-      characters(card, current.shown ? "all" : "characters"),
       ...(current.shown
-        ? [playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
+        ? [characters(card, "all", spelling), playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
             examplesFor(host, card, h("p", { class: "quiet" }, aiSettings() ? "None for this word yet. Add it to your notebook and AI can write some there." : "None for this word yet.")),
             gradeButtons(card, progress(card), grade)]
-        : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over")), gradeHint(progress(card))])),
+        : [...front, h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over")), gradeHint(progress(card))])),
   ];
 }

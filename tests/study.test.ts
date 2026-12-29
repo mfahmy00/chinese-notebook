@@ -93,3 +93,81 @@ test("flashcard progress is saved, and two devices agree on it", () => {
   assert.equal(phone.progress(b).review!.reps, 2);
   assert.ok(phone.progress(c).review);
 });
+
+test("a daily limit holds back new words and reviews, but never a word being learned", () => {
+  const notebook = new Notebook();
+  const next = (at: Date, fresh: number, reviews: number) => pickCards([a, b, c, d], (id) => notebook.progress(id), at, 10, { fresh, reviews });
+  assert.deepEqual(next(day(1), 2, 0), [a, b]);
+  notebook.study(a, "easy", day(1));
+  notebook.study(b, "easy", day(1));
+  notebook.study(c, "again", day(1));
+  assert.deepEqual(next(day(20), 0, 0), [c]);
+  assert.equal(next(day(20), 0, 1).length, 2);
+  assert.deepEqual(new Set(next(day(20), 1, 5)), new Set([a, b, c, d]));
+});
+
+test("what was done today is counted from the words, in flashcards and quizzes apart, until 4 a.m.", () => {
+  const notebook = new Notebook();
+  const { id } = card("銀行");
+  notebook.study(a, "good", day(1));
+  notebook.study(a, "good", day(1, 13));
+  notebook.study(b, "easy", day(1));
+  notebook.record("bank", card("銀行"), day(1));
+  notebook.grade(id, "easy", day(1));
+  assert.deepEqual(notebook.doneToday("cards", day(1, 23)), { fresh: 2, reviews: 0 });
+  assert.deepEqual(notebook.doneToday("quizzes", day(2, 3)), { fresh: 1, reviews: 0 });
+  assert.deepEqual(notebook.doneToday("cards", day(2, 5)), { fresh: 0, reviews: 0 });
+  notebook.study(b, "good", day(12));
+  assert.deepEqual(notebook.doneToday("cards", day(12, 13)), { fresh: 0, reviews: 1 });
+  // It survives saving, and a word studied with a flashcard isn't counted again in the notebook.
+  notebook.study(id, "good", day(12));
+  const again = Notebook.load(notebook.save());
+  assert.deepEqual([again.doneToday("cards", day(12, 13)), again.doneToday("quizzes", day(12, 13))], [{ fresh: 0, reviews: 2 }, { fresh: 0, reviews: 0 }]);
+});
+
+test("an answer can be taken back, one after another, also after it reached another device", () => {
+  const now = Date.now();
+  const at = (minutes: number) => new Date(now + minutes * 60_000);
+  const phone = new Notebook();
+  const { id } = card("銀行");
+  phone.record("bank", card("銀行"), at(0));
+  const fresh = phone.save();
+  const first = phone.before(id);
+  phone.study(id, "again", at(1));
+  const second = phone.before(id);
+  const once = phone.progress(id);
+  phone.study(id, "easy", at(2));
+  const laptop = Notebook.load(phone.save());
+  phone.undo(id, second);
+  assert.deepEqual(phone.progress(id).review, once.review);
+  // The other device had the answer, and lets go of it. Both agree whichever way round they meet.
+  const server = Notebook.load(laptop.save());
+  server.merge(Notebook.load(phone.save()));
+  phone.merge(laptop);
+  assert.equal(phone.fingerprint(), server.fingerprint());
+  assert.equal(phone.progress(id).review!.reps, 1);
+  phone.undo(id, first);
+  phone.merge(server);
+  assert.equal(phone.progress(id).review, undefined);
+  assert.deepEqual(JSON.parse(phone.save()).words, JSON.parse(fresh).words);
+  // Answering again counts as usual.
+  phone.study(id, "good", at(3));
+  phone.merge(server);
+  server.merge(phone);
+  assert.equal(server.progress(id).review!.reps, 1);
+  assert.equal(server.fingerprint(), phone.fingerprint());
+});
+
+test("an answer from a quiz can be taken back too", () => {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+  const notebook = new Notebook();
+  const { id } = card("銀行");
+  notebook.record("bank", card("銀行"), at(0));
+  notebook.grade(id, "easy", at(1));
+  const other = Notebook.load(notebook.save());
+  const before = notebook.before(id);
+  notebook.grade(id, "again", at(2));
+  notebook.undo(id, before);
+  notebook.merge(other);
+  assert.equal(notebook.progress(id).review!.state, "review");
+});

@@ -1,5 +1,5 @@
 import { type Card, PARTS_OF_SPEECH, type PartOfSpeech } from "./dictionary.ts";
-import { fromOld, type Grade, type OldPacked, pack, type Packed, type Review, type Reviewed, schedule, unpack } from "./review.ts";
+import { type Allowance, doneToday, fromOld, type Grade, type OldPacked, pack, type Packed, type Review, type Reviewed, schedule, unpack } from "./review.ts";
 import type { Sorting, Suggestion } from "./prompts.ts";
 import { pinyinKey } from "./sounds.ts";
 
@@ -63,7 +63,12 @@ export type SortBy = "recent" | "most" | "pinyin" | "level";
 export type Browse = { topic?: string; use?: string; level?: string; sort?: SortBy };
 const LEVELS = ["1", "2", "3", "4", "5", "6", "7"];
 
-type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed | OldPacked> };
+type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed | OldPacked>; undone?: Record<string, number[]> };
+
+/** A word's progress just before an answer, for taking that answer back. */
+export type Before = { review?: Review; studied?: Packed };
+const seconds = (review: Review) => Math.floor(Date.parse(review.last) / 1000);
+const UNDONE_FOR = 60 * 86_400;
 
 /** The word collection. It holds no file or database code, so the same class works on a phone, web page or server. */
 export class Notebook {
@@ -73,6 +78,8 @@ export class Notebook {
   readonly #removed = new Map<string, string>();
   /** Words studied with flashcards. They needn't be in the notebook, which holds only what you chose to keep. */
   readonly #studied = new Map<string, Packed>();
+  /** Answers taken back, by the second they were given. Another device may already have one, and would otherwise bring it back. */
+  readonly #undone = new Map<string, number[]>();
 
   /** Saves a word, or adds another search to one already saved. The user's own categories are never overwritten. */
   record(query: string, card: Card, at: Date = new Date()): SavedWord {
@@ -193,10 +200,10 @@ export class Notebook {
   }
 
   /** Records a quiz answer and decides when the word comes back. */
-  grade(id: string, grade: Grade, at: Date = new Date()): SavedWord {
+  grade(id: string, grade: Grade, at: Date = new Date(), retention?: number): SavedWord {
     const word = this.#words.get(id);
     if (!word) throw new Error(`"${id}" is not in the notebook`);
-    word.review = schedule(id, this.progress(id), grade, at);
+    word.review = schedule(id, this.progress(id), grade, at, retention);
     return word;
   }
 
@@ -210,12 +217,41 @@ export class Notebook {
   }
 
   /** Records a flashcard answer. A word that is also in the notebook has it count there too. */
-  study(id: string, grade: Grade, at: Date = new Date()): Review {
-    const review = schedule(id, this.progress(id), grade, at);
+  study(id: string, grade: Grade, at: Date = new Date(), retention?: number): Review {
+    const review = schedule(id, this.progress(id), grade, at, retention);
     this.#studied.set(id, pack(review));
     const word = this.#words.get(id);
     if (word) word.review = review;
     return review;
+  }
+
+  before(id: string): Before {
+    const review = this.#words.get(id)?.review;
+    const studied = this.#studied.get(id);
+    return { ...(review ? { review } : {}), ...(studied ? { studied } : {}) };
+  }
+
+  /** Takes the last answer to a word back, on every device. */
+  undo(id: string, before: Before): void {
+    const { review } = this.progress(id);
+    if (review) this.#undone.set(id, [...new Set([...this.#undone.get(id) ?? [], seconds(review)])].sort((a, b) => a - b));
+    if (before.studied) this.#studied.set(id, before.studied);
+    else this.#studied.delete(id);
+    const word = this.#words.get(id);
+    if (word && before.review) word.review = before.review;
+    else if (word) {
+      // It may have been added to the notebook since, and then it takes what the flashcards know.
+      const studied = before.studied && unpack(before.studied);
+      if (studied) word.review = studied;
+      else delete word.review;
+    }
+  }
+
+  /** What was done today, with flashcards or in quizzes. A word studied both ways counts where it was last answered. */
+  doneToday(where: "cards" | "quizzes", now: Date): Allowance {
+    const day = now.getTime() / 1000 - 2 * 86_400;
+    if (where === "cards") return doneToday([...this.#studied.values()].filter(([last]) => last > day).map(unpack), now);
+    return doneToday([...this.#words.values()].flatMap(({ card, review }) => (review && seconds(review) !== this.#studied.get(card.id)?.[0] ? [review] : [])), now);
   }
 
   /**
@@ -265,6 +301,9 @@ export class Notebook {
    * either side goes unless it was used again afterwards, and both sides end up the same whichever way round they are merged.
    */
   merge(other: Notebook): void {
+    for (const [id, theirs] of other.#undone) this.#undone.set(id, [...new Set([...this.#undone.get(id) ?? [], ...theirs])].sort((a, b) => a - b));
+    const isUndone = (id: string, second: number) => this.#undone.get(id)?.includes(second) ?? false;
+    for (const { card, review } of this.#words.values()) if (review && isUndone(card.id, seconds(review))) delete this.#words.get(card.id)!.review;
     for (const lesson of other.#lessons.values()) {
       const mine = this.#lessons.get(lesson.point);
       if (!mine || (lesson.at ?? "") > (mine.at ?? "")) this.#lessons.set(lesson.point, lesson);
@@ -272,7 +311,9 @@ export class Notebook {
     for (const theirs of other.#words.values()) {
       const mine = this.#words.get(theirs.card.id);
       if (!mine) {
-        this.#words.set(theirs.card.id, structuredClone(theirs));
+        const copy = structuredClone(theirs);
+        if (copy.review && isUndone(copy.card.id, seconds(copy.review))) delete copy.review;
+        this.#words.set(theirs.card.id, copy);
         continue;
       }
       const seen = new Set(mine.searches.map((s) => s.at + s.query));
@@ -297,9 +338,11 @@ export class Notebook {
       if (theirs.note) mine.note ??= theirs.note;
       if (theirs.literal) mine.literal ??= theirs.literal;
       if (theirs.grammar) mine.grammar ??= theirs.grammar;
-      if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };
+      if (theirs.review && theirs.review.last > (mine.review?.last ?? "") && !isUndone(mine.card.id, seconds(theirs.review))) mine.review = { ...theirs.review };
     }
+    for (const [id, [last]] of this.#studied) if (isUndone(id, last)) this.#studied.delete(id);
     for (const [id, theirs] of other.#studied) {
+      if (isUndone(id, theirs[0])) continue;
       const mine = this.#studied.get(id);
       // Two answers in the same second are settled the same way on both sides.
       if (!mine || theirs[0] > mine[0] || (theirs[0] === mine[0] && String(theirs) > String(mine))) this.#studied.set(id, [...theirs]);
@@ -324,7 +367,7 @@ export class Notebook {
   }
 
   save(): string {
-    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}), ...(this.#studied.size ? { studied: Object.fromEntries(this.#studied) } : {}) } satisfies Saved);
+    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}), ...(this.#studied.size ? { studied: Object.fromEntries(this.#studied) } : {}), ...(this.#undone.size ? { undone: Object.fromEntries(this.#undone) } : {}) } satisfies Saved);
   }
 
   /** The same text for the same content, whatever order it was added in. For telling whether two copies differ. */
@@ -348,6 +391,12 @@ export class Notebook {
     for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
     for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
     for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed.length === 5 ? pack(unpack(packed)) : packed);
+    // Devices that haven't been opened for two months are no longer waited for.
+    const longAgo = Date.now() / 1000 - UNDONE_FOR;
+    for (const [id, all] of Object.entries(data.undone ?? {})) {
+      const recent = all.filter((second) => second > longAgo);
+      if (recent.length) notebook.#undone.set(id, recent);
+    }
     return notebook;
   }
 }

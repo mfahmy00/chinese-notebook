@@ -244,3 +244,139 @@ test("a sentence written by AI says so, and a word with several readings is read
   await app.page.getByText("Written by AI").first().waitFor();
   for (const line of await app.page.locator(".sentence .quiet").allInnerTexts()) assert.match(line, /huán/);
 });
+
+// ------------------------------------------------------------------ Study options
+
+/** Opens the app with these options already chosen. */
+async function choose(study: object, page = "#flashcards") {
+  await app.page.evaluate((study) => localStorage.setItem("chinese-notebook-prefs", JSON.stringify({ wishes: [], daily: 1, study, at: "2026-01-01T00:00:00.000Z" })), study);
+  await app.page.goto(`${app.url}${page}`);
+  await app.page.reload();
+}
+const second = (n = 0) => dictionary.byId(dictionary.decks()[1][n])!;
+
+test("the options are saved as they are chosen, and can go back to the usual ones", async () => {
+  await openCards();
+  await app.page.getByText("Study options").click();
+  await app.page.getByLabel("New words a day").selectOption("5");
+  await app.page.getByLabel("Flashcards start with").selectOption({ index: 1 });
+  await app.page.getByLabel("How much to remember").selectOption({ index: 3 });
+  await app.page.reload();
+  assert.equal(await app.page.getByLabel("New words a day").inputValue(), "5");
+  assert.match(await app.page.getByLabel("How much to remember").inputValue(), /^95%/);
+  await app.page.getByText("Go back to the usual options").click();
+  assert.equal(await app.page.getByLabel("New words a day").inputValue(), "20");
+  assert.equal(await app.page.getByText("Go back to the usual options").count(), 0);
+  await app.page.getByText("← Flashcards").click();
+  await level(1).waitFor();
+  await app.page.setViewportSize({ width: 320, height: 568 });
+  await app.page.goto(`${app.url}#options`);
+  await app.page.getByLabel("Voice").waitFor();
+  assert.ok(await app.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.deepEqual(app.errors, []);
+});
+
+test("the daily limit covers all levels, and can be passed for today", async () => {
+  await choose({ fresh: 5, round: 20 });
+  await app.page.getByText("Today: 0 of 5 new, 0 reviewed").waitFor();
+  await level(2).click();
+  await app.page.getByText("Level 2 · 5 new").waitFor();
+  for (let i = 0; i < 5; i++) {
+    await button("Turn over").click();
+    await button("Easy").click();
+  }
+  await app.page.getByText("That's your 5 new words for today").waitFor();
+  await app.page.getByText("All levels").click();
+  await app.page.getByText("Today: 5 of 5 new, 0 reviewed").waitFor();
+  await level(3).click();
+  await app.page.getByText("That's enough for today.").waitFor();
+  await button("10 more new words").click();
+  await app.page.getByText("Level 3 · 10 new").waitFor();
+  assert.deepEqual(app.errors, []);
+});
+
+test("a flashcard can start from the English, and hides the Chinese", async () => {
+  await choose({ cards: "english" }, "#cards=3");
+  await button("Turn over").waitFor();
+  const word = dictionary.byId(dictionary.decks()[2][0])!;
+  assert.doesNotMatch(await app.page.locator("#main").innerHTML(), new RegExp(`${word.traditional}|${word.pinyin}`));
+  assert.ok((await app.page.locator(".flashcard .clue").innerText()).length > 1);
+  await button("Turn over").click();
+  assert.equal(await face(), word.traditional);
+  assert.equal((await app.page.locator(".flashcard .squares .pinyin").allInnerTexts()).join(" "), word.pinyin);
+});
+
+/** Records what the device's voice is asked to say. */
+const listenIn = () => app.page.addInitScript(() => {
+  const spoken: string[] = [];
+  Object.assign(window, { spoken });
+  speechSynthesis.getVoices = () => [{ lang: "zh-TW" }, { lang: "zh-CN" }] as SpeechSynthesisVoice[];
+  speechSynthesis.speak = (u) => { spoken.push(u.text); u.dispatchEvent(new Event("start")); };
+  Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", { set() {} });
+});
+const spoken = () => app.page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+
+test("a card can start from its sound alone: said once, again on request, and the characters are there for who can't hear it", async () => {
+  await listenIn();
+  await choose({ cards: "sound" }, "#cards=2");
+  await button("Turn over").waitFor();
+  assert.equal(await app.page.locator(".flashcard .box").count(), 0);
+  assert.deepEqual(await spoken(), [second().traditional]);
+  await button("Play the word again").click();
+  assert.equal((await spoken()).length, 2);
+  await button("Can't hear it?").click();
+  assert.equal(await face(), second().traditional);
+  await button("Turn over").click();
+  await button("Easy").click();
+  await button("Turn over").waitFor();
+  assert.equal(await app.page.locator(".flashcard .box").count(), 0);
+  assert.deepEqual((await spoken()).slice(2), [second(1).traditional]);
+});
+
+test("the word can be said by itself when the answer shows, in the chosen voice, with only one spelling", async () => {
+  await listenIn();
+  await choose({ autoplay: true, accent: "mainland", spelling: "bopomofo" }, "#cards=4");
+  await button("Turn over").waitFor();
+  assert.deepEqual(await spoken(), []);
+  await button("Turn over").click();
+  const word = dictionary.byId(dictionary.decks()[3][0])!;
+  assert.deepEqual(await spoken(), [word.simplified]);
+  assert.ok(await app.page.locator(".flashcard .bopomofo").count());
+  assert.equal(await app.page.locator(".flashcard .squares .pinyin").count(), 0);
+  await choose({ spelling: "pinyin" }, "#cards=4");
+  await button("Turn over").click();
+  assert.equal(await app.page.locator(".flashcard .squares .bopomofo").count(), 0);
+  assert.ok(await app.page.locator(".flashcard .squares .pinyin").count());
+});
+
+test("undo brings the last cards back one by one, answer showing, also from the end of a round", async () => {
+  await choose({ round: 5 }, "#cards=2");
+  await button("Turn over").waitFor();
+  assert.equal(await button("Undo").count(), 0);
+  for (const g of ["Easy", "Again", "Easy", "Easy", "Easy"]) {
+    await button("Turn over").click();
+    await button(g).click();
+  }
+  await button("Undo").click();
+  await button("Undo").click();
+  await app.page.getByText("Level 2 · 2 new · 1 learning").waitFor();
+  assert.equal(await face(), second(3).traditional);
+  await button("Good").waitFor();
+  await app.page.keyboard.press("z");
+  await app.page.keyboard.press("Control+z");
+  assert.equal(await face(), second(1).traditional);
+  // This time it was known.
+  await button("Easy").click();
+  for (let i = 0; i < 3; i++) {
+    await button("Turn over").click();
+    await button("Easy").click();
+  }
+  await app.page.getByText("You remembered every one.").waitFor();
+  await button("Undo").click();
+  await app.page.getByText("Level 2 · 1 new").waitFor();
+  await button("Easy").click();
+  await app.page.getByText("All levels").click();
+  await level(2).getByText("5 of 443 learned").waitFor();
+  await app.page.getByText("Today: 5 of 20 new, 0 reviewed").waitFor();
+  assert.deepEqual(app.errors, []);
+});
