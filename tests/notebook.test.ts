@@ -314,3 +314,14 @@ test("saved words follow a better dictionary, but uses you chose stay", () => {
   assert.deepEqual(["愛", "銀行", "吃"].map((w) => notebook.get(card(w).id)!.partsOfSpeech), [["verb"], ["verb"], ["verb"]]);
   assert.equal(notebook.refresh(["愛", "銀行", "吃"].map(card)), false);
 });
+
+test("words can be browsed and sorted by level, together with other categories, and phrases aren't counted", () => {
+  const notebook = new Notebook();
+  for (const [i, w] of ["垃圾", "愛", "銀行", "珍珠奶茶"].entries()) notebook.record(w, card(w), day(i + 1));
+  notebook.recordSuggestion("go home", suggestion("", true), day(9));
+  const { levels } = notebook.browse({});
+  assert.deepEqual([...levels], [["1", 1], ["2", 1], ["3", 1], ["unsorted", 1]]);
+  assert.deepEqual(notebook.browse({ level: "2" }).words.map((w) => w.card.traditional), ["銀行"]);
+  assert.deepEqual([...notebook.browse({ use: "verb" }).levels], [["1", 1]]);
+  assert.deepEqual(notebook.browse({ sort: "level" }).words.slice(0, 3).map((w) => w.card.traditional), ["愛", "銀行", "垃圾"]);
+});

@@ -13,6 +13,7 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 | Taiwan pronunciation, if different | 垃圾: lā jī / lè sè | Dictionary |
 | Measure words | 家, 個 | Dictionary |
 | Linguistic use | noun | China's official word list, then the definition, then AI |
+| Level | 2 of 7 | Taiwan's official word list (TBCL), which the TOCFL exam follows |
 | Topic | work & money | AI, and you can change it |
 | Audio | (played aloud) | Your device's Chinese voice |
 | Search history | "bank", 3 Jan; "yinhang", 9 Jan | You |
@@ -152,6 +153,7 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 - [Wikimedia Commons](https://commons.wikimedia.org), photos under each photographer's licence, credited beside each picture.
 - [pinyin-pro](https://github.com/zh-lx/pinyin-pro), MIT, for the pinyin of free translations.
 - [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, through the `cedict-json` package. Credit is required if the app is shared.
+- Taiwan's [TBCL word list](https://coct.naer.edu.tw) of 14,425 words, by the National Academy for Educational Research, for levels. Taken from [a copy on GitHub](https://github.com/nutchanonj/TOCFL_14425_vocab_list), which names no licence. A revised list of 13,290 words came out in 2026 and isn't used yet.
 - [hsk30](https://github.com/ivankra/hsk30), MIT (`data/uses-LICENSE.txt`), for the official linguistic uses.
 - [pos](https://github.com/dariusk/pos-js), used while building, for how English words are used.
 - [complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary), MIT (`data/hsk-LICENSE.txt`).

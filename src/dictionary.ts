@@ -14,7 +14,7 @@ export type Card = Reading & {
   measureWords: string[];
   /** The most usual first. Empty when its definition doesn't tell; the AI fills those in. */
   partsOfSpeech: PartOfSpeech[];
-  /** HSK 3.0 level, 7 meaning 7–9. */
+  /** Level 1 to 7 in Taiwan's official word list (TBCL), which the TOCFL exam follows. Missing for words not on it. */
   level?: number;
   /** Rank in everyday use: 1 is the most common word. */
   frequency?: number;
@@ -26,8 +26,8 @@ export const PARTS_OF_SPEECH = [
 ] as const;
 export type PartOfSpeech = (typeof PARTS_OF_SPEECH)[number];
 
-export type RawEntry = { traditional: string; simplified: string; pinyin: string; english: string[]; uses?: string };
-export type WordStats = Record<string, { frequency: number; level?: number }>;
+export type RawEntry = { traditional: string; simplified: string; pinyin: string; english: string[]; uses?: string; level?: string };
+export type WordStats = Record<string, { frequency: number }>;
 
 export type InputKind = "characters" | "bopomofo" | "pinyin" | "english";
 export type LookupResult = {
@@ -79,8 +79,8 @@ export class Dictionary {
   /** Reads the two files made by scripts/build-dictionary.ts. */
   static fromFiles(tsv: string, stats: WordStats): Dictionary {
     const entries = tsv.split("\n").map((line) => {
-      const [traditional, simplified, pinyin, english, uses] = line.split("\t");
-      return { traditional, simplified: simplified || traditional, pinyin, english: english.split("/"), uses };
+      const [traditional, simplified, pinyin, english, uses, level] = line.split("\t");
+      return { traditional, simplified: simplified || traditional, pinyin, english: english.split("/"), uses, level };
     });
     return new Dictionary(entries, stats);
   }
@@ -206,7 +206,7 @@ export class Dictionary {
       otherReadings: this.#otherReadings(e),
       measureWords: [...new Set(measures.map((m) => m.split(/[|[]/)[0]))],
       partsOfSpeech: [...(e.uses ?? "")].flatMap((code) => USE_CODES[code] ?? []),
-      ...(stats?.level ? { level: stats.level } : {}),
+      ...(e.level ? { level: Number(e.level) } : {}),
       ...(stats ? { frequency: stats.frequency } : {}),
     };
   }

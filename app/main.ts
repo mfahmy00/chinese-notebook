@@ -9,7 +9,7 @@ import { account, accountsOffered, changed, startAccounts } from "./account.ts";
 import { accountView, onAccountPage } from "./account-page.ts";
 import { aiSettings, forgetAi } from "./ai.ts";
 import { forgetAnswers } from "./answers.ts";
-import { characters, type Child, h, notify, playButtons, wordLink } from "./parts.ts";
+import { characters, type Child, h, levelBadge, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
 import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPictures, pictureImage, pictureOf, picturePanel, restorePictures, setPicture } from "./pictures.ts";
 import { forgetPrefs, prefs } from "./prefs.ts";
@@ -206,7 +206,7 @@ const resultRow = (query: string) => (card: Card) =>
     h("span", { class: "han word", lang: "zh-Hant" }, card.traditional),
     h("span", { class: "details" },
       h("span", { class: "sound" }, h("span", {}, card.pinyin), h("span", { class: "han" }, card.bopomofo),
-        card.simplified !== card.traditional && h("span", { class: "han", lang: "zh-Hans" }, `简 ${card.simplified}`)),
+        card.simplified !== card.traditional && h("span", { class: "han", lang: "zh-Hans" }, `简 ${card.simplified}`), levelBadge(card)),
       h("span", { class: "meaning" }, card.english.slice(0, 3).join("; "))),
     h("span", { class: "status" }, notebook.get(card.id) ? "In notebook" : "Save")));
 
@@ -366,6 +366,7 @@ function wordView(word: SavedWord): Child[] {
         ...(card.taiwan ? fact("In Taiwan", card.taiwan.pinyin, " ", h("span", { class: "han" }, card.taiwan.bopomofo)) : []),
         ...(card.otherReadings.length ? fact("Also read", card.otherReadings.join(", "), h("small", {}, "The voice may say one of these instead.")) : []),
         ...(card.measureWords.length ? fact("Measure words", h("span", { class: "han big", lang: "zh-Hant" }, card.measureWords.join("、"))) : []),
+        ...(word.parts ? [] : fact("Taiwan level", card.level ? `${card.level} of 7 (${card.level <= 3 ? "basic" : card.level <= 5 ? "intermediate" : "advanced"})` : "not on the list")),
         ...fact("Next review", word.review ? whenDue(word.review.due, new Date()) : "now")),
       picker(word, "topics", "Topic"),
       picker(word, "partsOfSpeech", "Linguistic use"),
@@ -394,7 +395,7 @@ const wordItem = (word: SavedWord) =>
   h("li", { class: word.parts ? "phrase" : "" }, h("a", { href: wordLink(word.card.id) },
     h("span", { class: "han word", lang: "zh-Hant" }, word.card.traditional),
     h("span", {}, word.card.pinyin),
-    h("span", { class: "meaning" }, word.card.english[0] ?? "")));
+    h("span", { class: "meaning" }, word.card.english[0] ?? ""), levelBadge(word.card)));
 
 async function download(): Promise<void> {
   const given = await giveFile(`chinese-notebook-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ ...JSON.parse(notebook.save()), pictures: ownPictures(notebook) }));
@@ -432,7 +433,7 @@ function showSaved(): void {
   document.querySelector("#total")!.textContent = words.length ? String(words.length) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
-    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), ")",
+    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL).",
     h("br", {}), `This version: ${new Date(__BUILT__).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
   const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for in-depth answers and sorting" : "Turn on AI translation and sorting");
   if (!words.length) {

@@ -69,8 +69,10 @@ export const isInDepth = (word: SavedWord) => Boolean(word.improved || word.lite
 
 /** Stands for "no category yet" when browsing. */
 export const UNSORTED = "unsorted";
-export type SortBy = "recent" | "most" | "pinyin";
-export type Browse = { topic?: string; use?: string; sort?: SortBy };
+export type SortBy = "recent" | "most" | "pinyin" | "level";
+/** A level is "1" to "7", or UNSORTED for words not on Taiwan's list. */
+export type Browse = { topic?: string; use?: string; level?: string; sort?: SortBy };
+const LEVELS = ["1", "2", "3", "4", "5", "6", "7"];
 
 type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string> };
 
@@ -222,25 +224,29 @@ export class Notebook {
    * The words in one topic, one linguistic use, or both, with how many words each choice would show.
    * A word in two topics is found under both. UNSORTED finds words that have none.
    */
-  browse({ topic, use, sort = "recent" }: Browse): { words: SavedWord[]; topics: Map<string, number>; uses: Map<string, number> } {
+  browse({ topic, use, level, sort = "recent" }: Browse): { words: SavedWord[]; topics: Map<string, number>; uses: Map<string, number>; levels: Map<string, number> } {
     const inTopic = (w: SavedWord, name?: string) => name === undefined || (name === UNSORTED ? !w.topics.length : (w.topics as string[]).includes(name));
     const inUse = (w: SavedWord, name?: string) => name === undefined || (name === UNSORTED ? !w.partsOfSpeech.length : (w.partsOfSpeech as string[]).includes(name));
+    // Phrases have no level of their own, so they are left out of the counting instead of being called unlisted.
+    const inLevel = (w: SavedWord, name?: string) => name === undefined || (!w.parts && String(w.card.level ?? UNSORTED) === name);
     const all = this.words();
     const count = (names: readonly string[], chosen: string | undefined, matches: (w: SavedWord, name: string) => boolean) => {
       const counts = [...names, UNSORTED].map((name) => [name, all.filter((w) => matches(w, name)).length] as const);
       // An empty category is left out, unless it is the one being looked at.
       return new Map(counts.filter(([name, n]) => n > 0 || name === chosen));
     };
-    const words = all.filter((w) => inTopic(w, topic) && inUse(w, use));
+    const words = all.filter((w) => inTopic(w, topic) && inUse(w, use) && inLevel(w, level));
     if (sort === "most") words.sort((a, b) => b.searches.length - a.searches.length);
+    if (sort === "level") words.sort((a, b) => (a.card.level ?? 9) - (b.card.level ?? 9));
     if (sort === "pinyin") {
       const key = (w: SavedWord) => pinyinKey(w.card.pinyin);
       words.sort((a, b) => key(a).letters.localeCompare(key(b).letters, "en") || key(a).tones.localeCompare(key(b).tones));
     }
     return {
       words,
-      topics: count(TOPICS, topic, (w, name) => inTopic(w, name) && inUse(w, use)),
-      uses: count(PARTS_OF_SPEECH, use, (w, name) => inUse(w, name) && inTopic(w, topic)),
+      topics: count(TOPICS, topic, (w, name) => inTopic(w, name) && inUse(w, use) && inLevel(w, level)),
+      uses: count(PARTS_OF_SPEECH, use, (w, name) => inUse(w, name) && inTopic(w, topic) && inLevel(w, level)),
+      levels: count(LEVELS, level, (w, name) => inLevel(w, name) && inTopic(w, topic) && inUse(w, use)),
     };
   }
 

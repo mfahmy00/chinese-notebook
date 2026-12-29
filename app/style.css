@@ -181,7 +181,8 @@ summary { min-height: 1.75rem; }
 .count { color: var(--soft); font-weight: 400; }
 .words li { border-bottom: 1px solid var(--line); }
 .word-page .words li:last-child { border-bottom: 0; }
-.words a { display: grid; grid-template-columns: auto auto 1fr; gap: .75rem; align-items: baseline; padding: .55rem 0; text-decoration: none; color: inherit; }
+.words a { display: grid; grid-template-columns: auto auto 1fr auto; gap: .75rem; align-items: baseline; padding: .55rem 0; text-decoration: none; color: inherit; }
+.level { font-size: .8rem; line-height: 1.5; padding: 0 .5rem; border: 1px solid var(--grid); border-radius: 99px; color: var(--blue); white-space: nowrap; align-self: center; }
 .words a:hover .word { color: var(--blue); }
 .words .unsaved { display: grid; grid-template-columns: auto auto 1fr auto; gap: .75rem; align-items: baseline; width: 100%; padding: .55rem 0; border: 0; background: none; text-align: left; }
 .words .phrase a { grid-template-columns: 1fr; gap: 0; }
@@ -190,7 +191,7 @@ summary { min-height: 1.75rem; }
 .words .meaning { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .notebook { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-items: start; }
 .notebook > * { min-width: 0; }
-.filters { display: grid; gap: 1rem; }
+.filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .filters h2 { margin: 0; }
 .filters .chips { margin-top: .4rem; gap: .4rem; }
 .chip .count { font-size: .85em; }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { detectInput, Dictionary } from "../src/dictionary.ts";
@@ -99,8 +100,8 @@ test("a card lists the other ways its characters are read", () => {
 });
 
 test("the shrunken dictionary the app downloads gives the same cards", () => {
-  const line = "銀行\t银行\tyin2 hang2\tbank/CL:家[jia1],個|个[ge4]\tn";
-  const small = Dictionary.fromFiles(`${line}\n吃\t\tchi1\tto eat`, { 银行: { frequency: 769, level: 2 } });
+  const line = "銀行\t银行\tyin2 hang2\tbank/CL:家[jia1],個|个[ge4]\tn\t2";
+  const small = Dictionary.fromFiles(`${line}\n吃\t\tchi1\tto eat`, { 银行: { frequency: 769 } });
   assert.deepEqual(small.lookup("bank").cards[0], dictionary.lookup("bank").cards[0]);
   assert.equal(small.lookup("eat").cards[0].simplified, "吃");
 });
@@ -109,4 +110,18 @@ test("tells a phrase it knows from one it only mentions", () => {
   for (const q of ["good morning", "train station", "ice cream", "nice to meet you", "thank you", "to buy", "bank", "銀行", "yin2 hang2"]) assert.equal(dictionary.lookup(q).exact, true, q);
   for (const q of ["how are you", "be careful with"]) assert.equal(dictionary.lookup(q).cards.length === 0 || !dictionary.lookup(q).exact, true, q);
   assert.equal(dictionary.lookup("how are you").exact, false);
+});
+
+test("words have their level from Taiwan's list, for each reading and in Taiwan's spellings", () => {
+  const level = (word: string, pinyin?: string) => dictionary.readings(word).find((c) => !pinyin || c.pinyin === pinyin)?.level;
+  assert.deepEqual(["愛", "銀行", "垃圾", "一邊", "月台", "複習", "臺灣", "台灣"].map((w) => level(w)), [1, 2, 3, 4, 3, 4, 1, 1]);
+  assert.deepEqual([level("長", "cháng"), level("長", "zhǎng"), level("還", "hái"), level("還", "huán")], [1, 2, 1, 2]);
+  assert.equal(level("珍珠奶茶"), undefined);
+});
+
+test("nearly all of Taiwan's list is matched to the dictionary", () => {
+  const list = readFileSync(new URL("../data/taiwan-levels.tsv", import.meta.url), "utf8").trim().split("\n");
+  const found = list.filter((line) => line.split("\t")[0].replace(/[()]/g, "").split("/").some((w) => dictionary.readings(w).some((c) => c.level)));
+  assert.equal(list.length, 14_425);
+  assert.ok(found.length / list.length > 0.97, `${found.length} matched`);
 });

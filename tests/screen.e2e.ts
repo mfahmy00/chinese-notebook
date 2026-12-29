@@ -16,7 +16,7 @@ async function saveWord(query: string, word: string) {
   await app.page.locator(".word-page").waitFor();
 }
 const openNotebook = () => app.page.locator("#to-notebook").click();
-const category = (name: string) => app.page.getByRole("region", { name: /Topic|Linguistic/ }).locator(".chip", { hasText: name });
+const category = (name: string) => app.page.getByRole("region", { name: /Topic|Linguistic|level/ }).locator(".chip", { hasText: name });
 const listed = () => app.page.locator(".entries .word").allTextContents();
 const mine = () => app.page.locator("#saved");
 
@@ -113,6 +113,32 @@ test("searching from the notebook page shows results", async () => {
 test("an empty notebook says how to begin", async () => {
   await openNotebook();
   await app.page.getByText("Your notebook is empty.").waitFor();
+});
+
+test("each word shows its level, in results, on its page and in the notebook, which can be narrowed by it", async () => {
+  await search("bank");
+  await result("銀行").getByText("Level 2").waitFor();
+  await result("銀行").click();
+  await app.page.getByText("2 of 7 (basic)").waitFor();
+  await saveWord("love", "愛");
+  await app.page.locator(".name").click();
+  await mine().getByText("Level 1").waitFor();
+  await openNotebook();
+  await category("Level 2").click();
+  await app.page.getByRole("heading", { name: "Level 2 1" }).waitFor();
+  assert.deepEqual(await listed(), ["銀行"]);
+  await app.page.reload();
+  await app.page.getByRole("heading", { name: "Level 2 1" }).waitFor();
+});
+
+test("words saved before levels existed get theirs when the app opens", async () => {
+  const { level: _, ...bank } = loadDictionary().readings("銀行")[0];
+  const notebook = new Notebook();
+  notebook.record("bank", bank);
+  await app.page.evaluate((saved) => localStorage.setItem("chinese-notebook", saved), notebook.save());
+  await app.page.goto(`${app.url}#notebook`);
+  await app.page.reload();
+  await app.page.locator(".entries").getByText("Level 2").waitFor();
 });
 
 test("words saved with wrong uses before are corrected when the app opens", async () => {

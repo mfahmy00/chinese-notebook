@@ -25,6 +25,10 @@ export function notify(text: string, undo?: () => void): void {
   noticeTimer = window.setTimeout(() => noticeBox.replaceChildren(), 8000);
 }
 
+/** A word's level in Taiwan's official list. Nothing for words that aren't on it. */
+export const levelBadge = (card: Card) =>
+  card.level ? h("span", { class: "level", title: `Level ${card.level} of 7 in Taiwan's official word list` }, `Level ${card.level}`) : null;
+
 export const wordLink = (id: string) => `#word=${encodeURIComponent(id)}`;
 
 export const playButtons = (card: Card) =>
