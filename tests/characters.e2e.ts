@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
 import { Notebook } from "../src/notebook.ts";
+import { devices } from "playwright";
 import { openApp } from "./browser.ts";
 
 const app = openApp(4529);
@@ -132,4 +133,34 @@ test("the Characters side lists the most useful parts, and all of it fits a smal
   await charPage("§");
   await app.page.getByText("There is nothing about").waitFor();
   assert.deepEqual(app.errors, []);
+});
+
+test("a finger can trace it on a phone, wherever the page was scrolled to, and the page stays put", async (t) => {
+  const { defaultBrowserType: _, ...phone } = devices["iPhone 15"];
+  const context = await app.browser.newContext({ ...phone, serviceWorkers: "block" });
+  (t as unknown as { after(fn: () => unknown): void }).after(() => context.close());
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  const char = "我";
+  await page.goto(`${app.url}#char=${encodeURIComponent(char)}`);
+  await page.getByRole("button", { name: "Trace it" }).waitFor();
+  // The square is half under the header.
+  await page.evaluate(() => scrollBy(0, document.querySelector(".canvas")!.getBoundingClientRect().top));
+  await page.getByRole("button", { name: "Trace it" }).tap();
+  const box = (await page.locator(".canvas").boundingBox())!;
+  const header = (await page.locator("header").boundingBox())!;
+  assert.ok(box.y >= header.y + header.height, `${box.y}`);
+  const { medians } = JSON.parse(readFileSync(new URL(`../public/strokes/${char.codePointAt(0)!.toString(16)}.json`, import.meta.url), "utf8")) as { medians: [number, number][][] };
+  const inner = box.width - 4, pad = inner * 0.05, scale = (inner - 2 * pad) / 1024;
+  const touch = await context.newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  const before = await page.evaluate(() => scrollY);
+  for (const median of medians) {
+    const points = median.map(([x, y]) => ({ x: box.x + 2 + pad + x * scale, y: box.y + 2 + pad + (900 - y) * scale }));
+    await send("touchStart", [points[0]]);
+    for (const p of points.slice(1)) await send("touchMove", [p]);
+    await send("touchEnd", []);
+  }
+  await page.getByText("Perfect. Now try it from memory.").waitFor();
+  assert.equal(await page.evaluate(() => scrollY), before);
 });

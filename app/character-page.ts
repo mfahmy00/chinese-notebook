@@ -60,6 +60,8 @@ function writing(char: string, info: CharacterInfo): HTMLElement {
     const watch = () => { box.classList.remove("writing-now"); news.textContent = plural(total, "stroke"); pen.play(); };
     const write = (help: boolean) => () => {
       box.classList.add("writing-now");
+      // Clear of the header, which would otherwise catch the first touch and scroll the page away.
+      box.scrollIntoView({ block: "center" });
       news.textContent = help ? `Trace stroke 1 of ${total} with your finger.` : `From memory: stroke 1 of ${total}.`;
       pen.write(help, {
         stroke: (done, missed) => { news.textContent = missed ? `Not that one. Try stroke ${done + 1} again.` : done < total ? `Good. Stroke ${done + 1} of ${total}.` : ""; },
