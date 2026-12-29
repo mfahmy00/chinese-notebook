@@ -1,5 +1,6 @@
 // The app as installed on a phone: offline use, updates, and backups on an iPhone. Run with: npm run test:screen
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
@@ -92,11 +93,41 @@ test("an update arrives by itself, without fetching the dictionary again or losi
   edit("sw.js", /\["\.\/","[^"]+"\]/, '["./","version2"]');
   site.requests.length = 0;
   await page.goto(site.url);
-  await until(page, async () => (await (await caches.open("chinese-notebook")).keys()).some((r) => r.url.endsWith("stored=version2")));
+  await until(page, async () => (await (await caches.open("chinese-notebook")).keys()).some((r) => r.url.endsWith("checked=version2")));
   await page.reload();
   assert.equal(await page.title(), "Version 2");
   assert.equal(site.requests.includes("dictionary.txt"), false);
   await page.locator("#saved").getByText("銀行").waitFor();
+});
+
+test("an old file handed out during an update is never stored as the new one", async (t) => {
+  const site = await host();
+  cleanUp(t, site.clean);
+  const page = await (await browser.newContext()).newPage();
+  page.setDefaultTimeout(15_000);
+  await page.goto(site.url);
+  await stored(page);
+  const read = (file: string) => readFileSync(join(site.folder, file), "utf8");
+  const [oldWords, oldList] = [read("dictionary.txt"), read("sw.js")];
+  const newWords = oldWords.replace("yin2 hang2\tbank/", "yin2 hang2\tbank of the new version/");
+  const version = createHash("sha256").update(newWords).digest("hex").slice(0, 12);
+  // The host lists the new dictionary but still serves the old one.
+  writeFileSync(join(site.folder, "sw.js"), oldList.replace(/\["dictionary\.txt","[^"]+"\]/, `["dictionary.txt","${version}"]`));
+  const kept = () => page.evaluate(async (v) => (await (await caches.open("chinese-notebook")).keys()).some((r) => r.url.endsWith(`dictionary.txt?checked=${v}`)), version);
+  await page.goto(site.url);
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update().catch(() => {}); });
+  await page.waitForTimeout(1500);
+  assert.equal(await kept(), false);
+  await page.getByRole("searchbox").fill("yin2 hang2");
+  await page.locator(".result", { hasText: "銀行" }).waitFor();
+  // A minute later the host has caught up.
+  writeFileSync(join(site.folder, "dictionary.txt"), newWords);
+  await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update().catch(() => {}); });
+  for (let i = 0; i < 60 && !(await kept()); i++) await page.waitForTimeout(100);
+  assert.equal(await kept(), true);
+  await page.reload();
+  await page.getByRole("searchbox").fill("yin2 hang2");
+  await page.locator(".result", { hasText: "bank of the new version" }).waitFor();
 });
 
 /** An iPhone whose share sheet notes what it was given. Chromium stands in for Safari here. */

@@ -4,7 +4,22 @@ const CORE = __CORE__;
 const FONTS = __FONTS__;
 const CACHE = "chinese-notebook";
 
-const key = ([path, version]) => new URL(`${path}?stored=${version}`, registration.scope).href;
+// "checked" means the contents were compared with the version. Files stored before that was done are fetched again.
+const key = ([path, version]) => new URL(`${path}?checked=${version}`, registration.scope).href;
+
+/**
+ * For a minute after an update, the host may still hand out an old file beside the new ones. Storing it as the new one would keep it
+ * for good, so each file must match its version. The page itself may be altered on its way, so it need only ask for the right script.
+ */
+async function isRight([path, version], response) {
+  const bytes = await response.arrayBuffer();
+  if (path === "./") {
+    const page = new TextDecoder().decode(bytes);
+    return CORE.filter(([p]) => /^assets\/index-.*\.js$/.test(p) && page.includes(p)).length > 0;
+  }
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("").startsWith(version);
+}
 const coreFor = (url) => CORE.find(([path]) => new URL(path, registration.scope).href === url);
 
 addEventListener("install", (event) => {
@@ -15,6 +30,8 @@ addEventListener("install", (event) => {
       if (await cache.match(key(file))) return;
       const response = await fetch(new URL(file[0], registration.scope), { cache: "no-cache" });
       if (!response.ok) throw new Error(`${file[0]}: ${response.status}`);
+      // Nothing is switched over unless every file is right. The browser tries again the next time the app is opened.
+      if (!(await isRight(file, response.clone()))) throw new Error(`${file[0]} is not the new version yet`);
       await cache.put(key(file), response);
     }));
     await skipWaiting();
