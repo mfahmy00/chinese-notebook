@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
 import type { PartOfSpeech } from "../src/dictionary.ts";
 import { Notebook, type Topic } from "../src/notebook.ts";
-import { speechFor } from "../src/pronounce.ts";
+import { accentOf, pickVoices, speechFor } from "../src/pronounce.ts";
 
 const dictionary = loadDictionary();
 const card = (word: string) => dictionary.readings(word)[0];
@@ -310,4 +310,14 @@ test("what earlier versions noted about pictures is left behind, so two devices 
   const loaded = Notebook.load(JSON.stringify(old));
   assert.equal(loaded.fingerprint(), notebook.fingerprint());
   assert.equal(loaded.words()[0].card.traditional, "銀行");
+});
+
+test("only Mandarin voices are used, best first", () => {
+  const accents = { "zh-TW": "taiwan", zh_TW: "taiwan", "cmn-TW": "taiwan", "zh-Hant-TW": "taiwan", "zh-Hant": "taiwan", "zh-CN": "mainland", zh_CN: "mainland", "cmn-Hans-CN": "mainland", zh: "mainland",
+    "zh-HK": null, "zh-Hant-HK": null, "yue-HK": null, "zh-CN-liaoning": null, "en-US": null, "ja-JP": null };
+  for (const [lang, accent] of Object.entries(accents)) assert.equal(accentOf(lang), accent, lang);
+  const voices = [{ lang: "en-US" }, { lang: "zh-HK" }, { lang: "zh-CN", localService: true }, { lang: "zh-TW", localService: false }, { lang: "zh-TW", localService: true }];
+  assert.deepEqual(pickVoices(voices, "taiwan").map(({ voice }) => voices.indexOf(voice)), [4, 3, 2]);
+  assert.deepEqual(pickVoices(voices, "mainland").map(({ voice }) => voices.indexOf(voice)), [2, 4, 3]);
+  assert.deepEqual(pickVoices([{ lang: "zh-HK" }], "taiwan"), []);
 });

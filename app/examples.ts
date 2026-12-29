@@ -51,10 +51,7 @@ const row = (host: Host, word: Card) => (example: Example) => {
   } },
   h("span", { class: "han", lang: "zh-Hant" }, ...marked(card.traditional, word)), h("span", { class: "quiet" }, card.pinyin), h("span", {}, card.english[0]), label);
   return h("li", {}, open,
-    h("button", { type: "button", class: "say", "aria-label": `Play: ${card.traditional}`, click: () => {
-      const problem = speak(card, "taiwan");
-      if (problem) notify(problem);
-    } }, "▶"),
+    h("button", { type: "button", class: "say", "aria-label": `Play: ${card.traditional}`, click: () => speak(card, "taiwan", notify) }, "▶"),
     pieces,
     source === "ai" ? h("span", { class: "credit" }, "Written by AI")
       : h("a", { class: "credit", href: `https://tatoeba.org/sentences/show/${source}`, target: "_blank", rel: "noopener" }, "Tatoeba"));

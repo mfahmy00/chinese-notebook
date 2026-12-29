@@ -19,7 +19,7 @@ The site runs on Cloudflare Workers. Once this repository is connected there (th
 
 - The `name` in `wrangler.jsonc` must match the Worker's name in the Cloudflare dashboard, or publishing fails.
 - The accounts database is made on the first deployment.
-- Optional secrets, added in the dashboard (as secrets on the Worker, or under Settings, Builds) and never in the code: `GOOGLE_TRANSLATE_KEY` for free translation, and `INVITE_CODE` to limit who can sign up.
+- Optional secrets, added in the dashboard (as secrets on the Worker, or under Settings, Builds) and never in the code: `GOOGLE_TRANSLATE_KEY` for free translation (and the site's voice, if the key may also use Google's Cloud Text-to-Speech API), and `INVITE_CODE` to limit who can sign up.
 - `npx wrangler dev` runs the whole thing on your computer, server included.
 
 ## Looking after accounts

@@ -15,7 +15,7 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 | Linguistic use | noun | China's official word list, then the definition, then AI |
 | Level | 2 of 7 | Taiwan's official word list (TBCL), which the TOCFL exam follows |
 | Topic | work & money | AI, and you can change it |
-| Audio | (played aloud) | Your device's Chinese voice |
+| Audio | (played aloud) | The site's voice, or your device's |
 | Search history | "bank", 3 Jan; "yinhang", 9 Jan | You |
 
 **The main rule: the dictionary supplies facts, AI only sorts and explains.** AI can invent words and get tones wrong. So characters and pinyin never come from an AI reply, and every reply is checked before it is used.
@@ -45,6 +45,13 @@ People without an AI key get Google's translation, with nothing to set up.
 - Google sends only Chinese text. The app divides it into words and works out the pinyin itself, on the device. It got 24 of 25 test sentences right. Its known weak spot is 得 meaning "must".
 - Free translations have no alternatives, topics or grammar lessons, and are credited to Google as it requires.
 - Before promoting the app widely, replace the credit's text with one of [Google's official badges](https://docs.cloud.google.com/translate/attribution).
+
+## Sound
+
+- **The site's own voice comes first** (`server/speak.ts`), because many computers have no Chinese voice, or one that fails without a word. It is Google's, in a Taiwan and a mainland accent, using the same key as the translator. The key must also be allowed to use the Cloud Text-to-Speech API. Until it is, the app uses the device's voice.
+- **Google's free amount is 4,000,000 characters a month for WaveNet voices.** The site stops at 100,000 a day, so it can't go over. Other kinds of voice are free for less, so the voice is always named.
+- The last 500 sounds heard are kept on the device. They play at once and offline, and are erased on signing out.
+- **The device's voice is the backup** (`app/voice.ts`). It tries each Mandarin voice until one starts, uses the other accent when the right one is missing, and says so when none works. It never uses a Cantonese voice.
 
 ## Accounts
 
@@ -126,7 +133,7 @@ Built. `npm test` checks the functions. `npm run test:screen` uses the finished 
 | `pickCards`, `scheduleCard` | Choose flashcards and when they return | `src/review.ts` | Due cards come before new ones |
 | `pickForQuiz`, `questionFor` | Choose the words and the kind of question | `src/review.ts` | Due and most looked-up words come first |
 | `checkAnswer` | Marks a typed answer | `src/review.ts` | Every way of typing is accepted; tones, ü and Taiwan readings are handled |
-| `speechFor` | Prepares audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings |
+| `speechFor`, `pickVoices` | Prepare audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings; never a Cantonese voice |
 
 ## The four prompts
 
@@ -150,7 +157,7 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 - Without an account, words are saved in one browser on one device, and only a backup file moves them. Safari can clear a site's saved data after a week without a visit.
 - A writing question may have several fair answers: "happy" could be 快樂 or 高興. The number of squares is a hint, and "Count it as right" overrules the app.
 - The iPhone features were tested in Chromium imitating an iPhone, not on a real one.
-- Sound uses the device's own voices, so it depends on having a Chinese one installed.
+- A computer voice picks the reading of characters with several (行: xíng or háng) by itself, and can pick wrong. When Google has no voice for the site, sound depends on the device having a Chinese one.
 
 ## Order of work
 

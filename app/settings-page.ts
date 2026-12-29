@@ -1,6 +1,7 @@
 import { AiProblem, aiSettings, type Model, MODELS, saveAiSettings, testSettings } from "./ai.ts";
 import { account } from "./account.ts";
 import { googleReady } from "./google.ts";
+import { siteSpeaks } from "./voice.ts";
 import { type Child, h } from "./parts.ts";
 import { prefs, setPrefs } from "./prefs.ts";
 
@@ -57,7 +58,7 @@ export function settingsView(changed: () => void): Child[] {
       h("div", { class: "play" }, h("button", { type: "submit", class: "action" }, current ? "Save" : "Turn on AI"))),
     message,
     current && h("button", { type: "button", class: "remove", click: () => { saveAiSettings(null); key.value = ""; say("AI is off, and the key is gone from this device.", true); changed(); } }, "Turn off AI and remove the key"),
-    h("small", {}, account() ? "The key is kept in your account, encrypted so only you can use it, and is left out of backups. " : "The key stays on this device and is left out of backups. ", "What you translate, and the words being sorted, are sent to Anthropic, which keeps requests for 30 days.", googleReady() ? " Without AI, what you translate is sent to Google." : "")),
+    h("small", {}, account() ? "The key is kept in your account, encrypted so only you can use it, and is left out of backups. " : "The key stays on this device and is left out of backups. ", "What you translate, and the words being sorted, are sent to Anthropic, which keeps requests for 30 days.", googleReady() ? " Without AI, what you translate is sent to Google." : "", siteSpeaks() ? " Words and sentences you play are sent to Google, which reads them aloud." : "")),
     wishSettings(changed)].filter(Boolean);
 }
 

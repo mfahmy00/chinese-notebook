@@ -15,6 +15,14 @@ async function saveWord(query: string, word: string) {
   await result(word).click();
   await app.page.locator(".word-page").waitFor();
 }
+/** Waits until something is true. */
+async function wait(check: () => Promise<boolean>) {
+  for (let i = 0; i < 100; i++) {
+    if (await check()) return;
+    await app.page.waitForTimeout(100);
+  }
+  throw new Error("It never happened");
+}
 const openNotebook = () => app.page.locator("#to-notebook").click();
 const category = (name: string) => app.page.getByRole("region", { name: /Topic|Linguistic|level/ }).locator(".chip", { hasText: name });
 const listed = () => app.page.locator(".entries .word").allTextContents();
@@ -212,20 +220,91 @@ test("a backup moves every word to another device", async () => {
   await other.close();
 });
 
-test("each play button asks for the right voice, never a Cantonese one", async () => {
-  await app.page.addInitScript(() => {
+/** Stands in for the device's voices. Ones named "broken" are listed but never start, as happens on real computers. */
+async function fakeVoices(...voices: { lang: string; name?: string }[]) {
+  await app.page.addInitScript((voices) => {
     const spoken: string[] = [];
     Object.assign(window, { spoken });
-    speechSynthesis.getVoices = () => [{ lang: "zh-HK" }, { lang: "zh_CN" }] as SpeechSynthesisVoice[];
-    speechSynthesis.speak = (u) => void spoken.push(`${u.text} ${u.lang}`);
-    Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", { set() {} });
-  });
+    speechSynthesis.getVoices = () => voices as SpeechSynthesisVoice[];
+    speechSynthesis.speak = (u) => {
+      const { name } = u.voice ?? {};
+      spoken.push(`${u.text} ${u.lang}${name ? ` ${name}` : ""}`);
+      if (name !== "broken") u.dispatchEvent(new Event("start"));
+    };
+    let voice: SpeechSynthesisVoice | null = null;
+    Object.defineProperty(SpeechSynthesisUtterance.prototype, "voice", { get: () => voice, set(v) { voice = v; } });
+  }, voices);
   await app.page.reload();
+}
+const spoken = () => app.page.evaluate(() => (window as unknown as { spoken: string[] }).spoken);
+const play = (name: string) => app.page.getByRole("button", { name, exact: false }).first().click();
+
+test("each play button asks for the right voice, never a Cantonese one", async () => {
+  await fakeVoices({ lang: "zh-HK" }, { lang: "zh_CN" });
   await saveWord("bank", "銀行");
-  await app.page.getByRole("button", { name: "Mainland" }).click();
-  await app.page.getByRole("button", { name: "Taiwan" }).click();
-  await app.page.getByText("no Taiwan Mandarin voice").waitFor();
-  assert.deepEqual(await app.page.evaluate(() => (window as unknown as { spoken: string[] }).spoken), ["银行 zh-CN"]);
+  await play("▶ Mainland");
+  assert.equal(await app.page.locator("#notice").textContent(), "");
+  await play("▶ Taiwan");
+  await app.page.getByText("no Taiwan Mandarin voice, so you're hearing its mainland one").waitFor();
+  assert.deepEqual(await spoken(), ["银行 zh-CN", "银行 zh-CN"]);
+});
+
+test("a device with only a Cantonese voice stays quiet and says so", async () => {
+  await fakeVoices({ lang: "zh-HK" }, { lang: "en-US" });
+  await saveWord("bank", "銀行");
+  await play("▶ Taiwan");
+  await app.page.getByText("has no Chinese voice").waitFor();
+  assert.deepEqual(await spoken(), []);
+});
+
+test("a voice that never starts gives way to the next, and if none starts the app says so", async () => {
+  await fakeVoices({ lang: "zh-TW", name: "broken" }, { lang: "zh-TW", name: "good" });
+  await saveWord("bank", "銀行");
+  await play("▶ Taiwan");
+  await wait(async () => (await spoken()).length === 2);
+  assert.deepEqual(await spoken(), ["銀行 zh-TW broken", "銀行 zh-TW good"]);
+  await fakeVoices({ lang: "zh-TW", name: "broken" });
+  await app.page.locator("#to-today").click();
+  await app.page.locator("#saved").getByText("銀行").click();
+  await play("▶ Taiwan");
+  await app.page.getByText("Chinese voice didn't start").waitFor();
+});
+
+test("the site's own voice plays on a device with none, is kept for offline, and gives way to the device's when it fails", async () => {
+  // Half a second of a real sound file.
+  const wav = Buffer.concat([Buffer.from("RIFF\xc4\x0f\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x40\x1f\0\0\x01\0\x08\0data\xa0\x0f\0\0", "latin1"), Buffer.alloc(4000, 0x80)]);
+  const asked: unknown[] = [];
+  let works = true;
+  await app.page.route("**/api/speak", (route) => {
+    if (route.request().method() === "GET") return route.fulfill({ json: { voice: true } });
+    asked.push(route.request().postDataJSON());
+    return works ? route.fulfill({ body: wav, contentType: "audio/wav" }) : route.fulfill({ status: 429, json: { problem: "limit" } });
+  });
+  await app.page.addInitScript(() => {
+    const played: string[] = [];
+    Object.assign(window, { played });
+    const Real = window.Audio;
+    window.Audio = function () {
+      const audio = new Real();
+      audio.addEventListener("ended", () => played.push(`${audio.src.slice(0, 5)} ${audio.duration}`));
+      return audio;
+    } as unknown as typeof Audio;
+  });
+  const checked = app.page.waitForResponse("**/api/speak");
+  await fakeVoices({ lang: "en-US" });
+  await checked;
+  const heard = async () => (await app.page.evaluate(() => (window as unknown as { played: string[] }).played)).filter((p) => p === "blob: 0.5").length;
+  await saveWord("bank", "銀行");
+  await play("▶ Taiwan");
+  await wait(async () => (await heard()) === 1);
+  await play("▶ Taiwan");
+  await wait(async () => (await heard()) === 2);
+  assert.deepEqual(asked, [{ text: "銀行", accent: "taiwan" }]);
+  assert.equal(await app.page.locator("#notice").textContent(), "");
+  works = false;
+  await play("▶ Mainland");
+  await app.page.getByText("has no Chinese voice").waitFor();
+  assert.deepEqual(app.errors, []);
 });
 
 test("unreadable saved words are set aside, not overwritten", async () => {

@@ -90,3 +90,49 @@ test("if the count can't be kept, nothing is sent to Google", async () => {
   assert.equal((await send({ text: "hi", to: "zh-TW" }, { using: { ...env, DB: undefined } })).status, 503);
   assert.equal(asked.length, 0);
 });
+
+const say = (body: unknown, { origin = SITE, method = "POST", using = env as any } = {}) =>
+  worker.fetch(new Request(`${SITE}/api/speak`, { method, headers: { origin, "cf-connecting-ip": `visitor-${visitor}` }, body: method === "POST" ? JSON.stringify(body) : undefined }), using);
+
+test("a word is read aloud in either accent, by a voice from the free kind", async () => {
+  google = () => Response.json({ audioContent: btoa("a sound") });
+  const response = await say({ text: "銀行", accent: "taiwan" });
+  assert.deepEqual([response.status, response.headers.get("content-type"), await response.text()], [200, "audio/mpeg", "a sound"]);
+  await say({ text: "银行", accent: "mainland" });
+  const voices = asked.map((a) => JSON.parse(String(a.init.body)).voice);
+  assert.deepEqual(voices.map((v) => v.languageCode), ["cmn-TW", "cmn-CN"]);
+  for (const { name } of voices) assert.match(name, /-Wavenet-/);
+  assert.equal(asked[0].url.includes("secret-key"), false);
+});
+
+test("the voice is offered only when Google accepts the key for it", async () => {
+  // The answer is remembered for each key.
+  const using = (key: string) => ({ method: "GET", using: { ...env, GOOGLE_TRANSLATE_KEY: key } });
+  google = () => Response.json({ error: { status: "PERMISSION_DENIED" } }, { status: 403 });
+  assert.deepEqual(await result(await say(null, using("not allowed"))), [200, { voice: false }]);
+  google = () => Response.json({ voices: [{ name: "cmn-TW-Wavenet-A" }] });
+  assert.deepEqual(await result(await say(null, using("allowed"))), [200, { voice: true }]);
+  await say(null, using("allowed"));
+  assert.equal(asked.length, 2);
+  assert.deepEqual(await result(await say(null, { method: "GET", using: { ASSETS: env.ASSETS } })), [200, { voice: false }]);
+});
+
+test("the voice refuses other websites and odd requests, and names Google's problems", async () => {
+  assert.equal((await say({ text: "好", accent: "taiwan" }, { origin: "https://elsewhere.example" })).status, 403);
+  for (const body of [{ text: "好".repeat(201), accent: "taiwan" }, { text: "hello", accent: "taiwan" }, { text: "好", accent: "constructor" }, { text: "好" }, { text: 5, accent: "taiwan" }, null]) assert.equal((await say(body)).status, 400);
+  assert.equal(asked.length, 0);
+  google = () => Response.json({ error: { status: "PERMISSION_DENIED", message: "secret detail" } }, { status: 403 });
+  assert.deepEqual(await result(await say({ text: "好", accent: "taiwan" })), [503, { problem: "setup" }]);
+  google = () => Response.json({});
+  assert.deepEqual(await result(await say({ text: "好", accent: "taiwan" })), [502, { problem: "google" }]);
+});
+
+test("the voice stops at 100,000 characters a day, counted apart from translations", async () => {
+  google = () => Response.json({ audioContent: btoa("a sound") });
+  await say({ text: "好", accent: "taiwan" });
+  env.DB.raw.exec("UPDATE translated SET characters = 99999");
+  assert.equal((await say({ text: "好", accent: "taiwan" })).status, 200);
+  assert.deepEqual(await result(await say({ text: "好", accent: "taiwan" })), [429, { problem: "limit" }]);
+  google = () => Response.json({ data: { translations: [{ translatedText: "我想回家" }] } });
+  assert.equal((await send({ text: "hi", to: "zh-TW" })).status, 200);
+});

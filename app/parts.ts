@@ -33,10 +33,7 @@ export const wordLink = (id: string) => `#word=${encodeURIComponent(id)}`;
 
 export const playButtons = (card: Card) =>
   h("div", { class: "play" }, ...(["taiwan", "mainland"] as const).map((accent) =>
-    h("button", { type: "button", class: "action", click: () => {
-      const problem = speak(card, accent);
-      if (problem) notify(problem);
-    } }, accent === "taiwan" ? "▶ Taiwan" : "▶ Mainland")));
+    h("button", { type: "button", class: "action", click: () => speak(card, accent, notify) }, accent === "taiwan" ? "▶ Taiwan" : "▶ Mainland")));
 
 /**
  * Each character in a practice-book square, with bopomofo down its right side and pinyin below.

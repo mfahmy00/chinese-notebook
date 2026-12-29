@@ -44,7 +44,7 @@ function offline(): Plugin {
  * Limits what the page may load and contact. The AI key is kept in this app, so nothing else may run here or receive it.
  */
 const POLICY = [
-  "default-src 'self'", "img-src 'self' data:", "font-src 'self' data:",
+  "default-src 'self'", "img-src 'self' data:", "font-src 'self' data:", "media-src 'self' data: blob:",
   "connect-src 'self' https://api.anthropic.com", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
 ].join("; ");
 const policy = (): Plugin => ({

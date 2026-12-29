@@ -21,6 +21,7 @@ import { cardsView, onCards, onCardsPage, onTodayPage, stage, type StudyHost, to
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
+import { findVoice, forgetSounds } from "./voice.ts";
 import type { Answer, FromWorker, Jobs, ToWorker } from "./worker.ts";
 
 const main = document.querySelector<HTMLElement>("#main")!;
@@ -116,6 +117,7 @@ async function clearDevice(): Promise<void> {
   forgetAi();
   forgetPrefs();
   await forgetAnswers();
+  await forgetSounds();
   // Photos kept by earlier versions, which had pictures.
   indexedDB.deleteDatabase("chinese-notebook-pictures");
   showSaved();
@@ -556,11 +558,14 @@ void startAccounts({
   },
 });
 /** Checked again whenever the app is returned to, since it can stay open for days. */
-const checkGoogle = () => void findGoogle().then((changed) => {
-  if (!changed) return;
-  showSaved();
-  if (!location.hash) showMain();
-});
+const checkGoogle = () => {
+  void findVoice();
+  void findGoogle().then((changed) => {
+    if (!changed) return;
+    showSaved();
+    if (!location.hash) showMain();
+  });
+};
 followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash === "#flashcards"));
 checkGoogle();
 addEventListener("online", checkGoogle);
