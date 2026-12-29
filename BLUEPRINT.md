@@ -78,7 +78,7 @@ The app opens with only a search box, in the middle of the screen. The menu lead
 
 - The word of the day is worked out from the date, so it needs no connection and is the same on every device. It comes from level 1, or another level you choose. None repeats until every suitable word of that level has had a turn.
 
-**Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook.
+**Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook. Tapping a sentence takes it apart word by word, and each word can be added too.
 
 - There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Ten at a time: those due for review, then new ones. A card you know at first sight comes back in 8 days, any other the next day, and after that they follow the same growing gaps as reviews.
 - **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
@@ -167,7 +167,7 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 - [pinyin-pro](https://github.com/zh-lx/pinyin-pro), MIT, for the pinyin of free translations.
 - [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, through the `cedict-json` package. Credit is required if the app is shared.
 - Taiwan's [TBCL word list](https://coct.naer.edu.tw) of 14,425 words, by the National Academy for Educational Research, for levels. Taken from [a copy on GitHub](https://github.com/nutchanonj/TOCFL_14425_vocab_list), which names no licence. A revised list of 13,290 words came out in 2026 and isn't used yet.
-- [Tatoeba](https://tatoeba.org), sentences written and translated by volunteers, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/fr/). `scripts/make-examples.ts` chose up to two for each word, preferring short ones made of easy words, and changed simplified text to Taiwan's characters. Each links to its original. Over 90% of words in levels 1 to 4 have one, 78% in level 5, 53% in level 6 and 25% in level 7. AI can write some for the rest.
+- [Tatoeba](https://tatoeba.org), sentences written and translated by volunteers, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0/fr/). `scripts/make-examples.ts` chose up to two for each word, preferring short ones made of easy words, and changed simplified text to Taiwan's characters. Each links to its original. Where the collection has nothing, `data/examples-written.tsv` has sentences written by AI, checked by `scripts/check-written.ts` and labelled as such. Every word has two sentences in levels 1 to 4 and at least one in level 5. About 61% of level 6 and 31% of level 7 have one so far.
 - [hsk30](https://github.com/ivankra/hsk30), MIT (`data/uses-LICENSE.txt`), for the official linguistic uses.
 - [pos](https://github.com/dariusk/pos-js), used while building, for how English words are used.
 - [complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary), MIT (`data/hsk-LICENSE.txt`).

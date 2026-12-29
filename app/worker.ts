@@ -1,13 +1,13 @@
 // The dictionary lives here, off the main thread, so typing never stutters while it loads or searches.
 import { type Card, Dictionary, type LookupResult } from "../src/dictionary.ts";
-import type { Lesson, Topic } from "../src/notebook.ts";
+import type { Lesson, Part, Topic } from "../src/notebook.ts";
 import { checkLesson, checkSentences, checkTranslation, plainPhrase, type Suggestion } from "../src/prompts.ts";
 
 export type Answer = { id: number; query: string; result: LookupResult; pieces: string[] };
 export type FromWorker = { type: "ready" } | { type: "failed" } | ({ type: "answer" } & Answer) | { type: "done"; id: number; result: unknown };
 
-/** A sentence people wrote, from the Tatoeba collection. `source` is its number there. */
-export type Example = { card: Card; source: string };
+/** A sentence with the words it is made of. `source` is its number in the Tatoeba collection, or "ai". */
+export type Example = { card: Card; parts: Part[]; source: string };
 
 /** Jobs that need the dictionary, and what each gives back. Null means the AI's reply didn't hold up. */
 export type Jobs = {
@@ -62,6 +62,14 @@ function loadExamples() {
   }));
 }
 
+/** The sentence was chosen for one reading of a word, which is surer than working it out: 還 is huán here, not hái. */
+function withWord({ card, parts }: Suggestion, word: Card): Omit<Example, "source"> {
+  const at = parts.some((p) => p.id === word.id) ? -1 : parts.findIndex((p) => p.text === word.traditional);
+  if (at < 0) return { card, parts };
+  const right = parts.map((p, i) => (i === at ? { text: p.text, pinyin: word.pinyin, bopomofo: word.bopomofo, id: word.id, meaning: word.english[0] ?? "" } : p));
+  return { parts: right, card: { ...card, pinyin: right.map((p) => p.pinyin).join(" "), bopomofo: right.map((p) => p.bopomofo).join(" ") } };
+}
+
 /** Chinese without pinyin, made into a phrase with it. */
 async function sound(dictionary: Dictionary, chinese: string, english: string): Promise<Suggestion | null> {
   const { pinyin } = await import("pinyin-pro");
@@ -79,7 +87,8 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
     }
     case "examples": {
       const made = await Promise.all(((await loadExamples()).get(input.id) ?? []).map(async ([chinese, english, source]) => ({ made: await sound(dictionary, chinese, english), source })));
-      return made.flatMap((m) => (m.made ? [{ card: m.made.card, source: m.source }] : []));
+      const word = dictionary.byId(input.id);
+      return made.flatMap((m) => (m.made && word ? [{ ...withWord(m.made, word), source: m.source }] : []));
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
     case "decks": return dictionary.decks();

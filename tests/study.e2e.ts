@@ -202,3 +202,37 @@ test("the title and links share one line on every screen, signed in or not", asy
     }
   }
 });
+
+test("tapping a sentence takes it apart, and any word of it can be added to the notebook", async () => {
+  await app.page.goto(`${app.url}#cards=4`);
+  await app.page.reload();
+  await button("Turn over").click();
+  const sentence = app.page.locator(".sentence").first();
+  await sentence.click();
+  const pieces = app.page.locator(".pieces li");
+  await pieces.first().waitFor();
+  assert.equal(await sentence.getAttribute("aria-expanded"), "true");
+  // The words, in order, make up the sentence.
+  const words = await pieces.locator(".word").allInnerTexts();
+  const text = await sentence.locator(".han").innerText();
+  assert.ok(words.length > 1 && words.every((w) => text.includes(w)), `${words} / ${text}`);
+  const add = pieces.getByRole("button", { name: /^Add/ }).first();
+  await add.click();
+  await pieces.getByText("In notebook").waitFor();
+  assert.equal(await app.page.locator("#total").textContent(), "1");
+  await sentence.click();
+  assert.equal(await pieces.count(), 0);
+  // The card is still the same one, turned over.
+  await app.page.getByText("10 to go").waitFor();
+  await button("Knew it").waitFor();
+  assert.deepEqual(app.errors, []);
+});
+
+test("a sentence written by AI says so, and a word with several readings is read the right way", async () => {
+  const pay = dictionary.readings("還").find((c) => c.pinyin === "huán" && c.level)!;
+  await app.page.evaluate((card) => localStorage.setItem("chinese-notebook", JSON.stringify({ version: 1, words: [{ card, topics: [], partsOfSpeech: [], searches: [{ query: "x", at: "2026-01-01T00:00:00.000Z" }] }] })), pay);
+  await app.page.goto(`${app.url}#word=${encodeURIComponent(pay.id)}`);
+  await app.page.reload();
+  await app.page.getByText("Written by AI").first().waitFor();
+  for (const line of await app.page.locator(".sentence .quiet").allInnerTexts()) assert.match(line, /huán/);
+});

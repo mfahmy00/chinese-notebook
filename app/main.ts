@@ -370,7 +370,7 @@ function wordView(word: SavedWord): Child[] {
           location.hash = "";
           void goDeeper(host, query);
         } }, "Go deeper with AI")),
-      word.parts ? phraseWords(word) : exampleSentences(host, word, examplesFor(work, card)),
+      word.parts ? phraseWords(word) : exampleSentences(host, word, examplesFor(studying, card)),
       related.length > 0 && h("section", {}, h("h2", {}, "Shares a character with"),
         h("ul", { class: "words" }, ...related.slice(0, 12).map((r) => wordItem(r.word)))),
       h("section", {}, h("h2", {}, `Looked up ${word.searches.length === 1 ? "once" : `${word.searches.length} times`}`),

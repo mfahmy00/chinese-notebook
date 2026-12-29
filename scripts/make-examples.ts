@@ -31,16 +31,35 @@ const found = new Map<string, Example[]>();
 const seen = new Set<string>();
 for (const [id, chinese, , english] of pairs) {
   const length = [...chinese].length;
-  if (length < 5 || length > 24 || english.length > 110 || UNFIT.test(english) || !/^[\p{Script=Han}，。？！、；：「」0-9]+$/u.test(chinese) || !/[。？！]$/.test(chinese)) continue;
+  // Longer sentences, and ones with a foreign name, are kept for words that have nothing better.
+  if (length < 4 || length > 40 || english.length > 170 || UNFIT.test(english) || !/^[\p{Script=Han}，。？！、；：「」『』（）…—·0-9A-Za-z ,.?!%:"“”]+$/u.test(chinese)) continue;
+  const isPlain = length >= 5 && length <= 24 && english.length <= 110 && /^[\p{Script=Han}，。？！、；：「」0-9]+$/u.test(chinese) && /[。？！]$/.test(chinese);
   // Text with any traditional character in it is taken as it is. The rest is turned into Taiwan's characters.
   const taiwan = tidy(toSimplified(chinese) === chinese ? toTaiwan(chinese) : chinese);
   if (seen.has(taiwan)) continue;
   seen.add(taiwan);
-  const words = dictionary.segment(taiwan).filter((w) => /\p{Script=Han}/u.test(w)).map(plain);
+  const pieces = dictionary.segment(taiwan).map(plain);
+  const words = pieces.filter((w) => /\p{Script=Han}/u.test(w));
+  if (!words.length) continue;
   // The best example is short and made of easier words than the one being learned.
   const levels = words.map((w) => levelOf.get(w) ?? 8);
-  const cost = Math.abs(length - 11) * 0.6 + levels.reduce((a, b) => a + b, 0) / levels.length * 2;
-  for (const w of new Set(words)) if (levelOf.has(w)) found.set(w, [...(found.get(w) ?? []), { chinese: taiwan, english, id, words, cost }]);
+  const cost = Math.abs(length - 11) * 0.6 + levels.reduce((a, b) => a + b, 0) / levels.length * 2 + (isPlain ? 0 : 20);
+  const keep = (w: string, extra: number) => {
+    const list = found.get(w);
+    const example = { chinese: taiwan, english, id, words, cost: cost + extra };
+    if (list) list.push(example);
+    else found.set(w, [example]);
+  };
+  const whole = new Set(words);
+  for (const w of whole) if (levelOf.has(w)) keep(w, 0);
+  // A word inside a longer one still shows its meaning: 鉛筆 in 鉛筆盒. One across two words doesn't: 生日 in 學生日記.
+  const inside = new Set<string>();
+  for (const w of whole) {
+    const chars = [...w];
+    for (let from = 0; from < chars.length; from++) for (let to = from + 2; to <= chars.length; to++) inside.add(chars.slice(from, to).join(""));
+  }
+  for (let i = 0; i < pieces.length - 1; i++) for (const n of [2, 3]) inside.add(pieces.slice(i, i + n).join(""));
+  for (const w of inside) if (!whole.has(w) && levelOf.has(w)) keep(w, 10);
 }
 
 /** Whether a word is read this way in the sentence: 長大 is zhǎng, not cháng. The readings are worked out best from simplified text. */

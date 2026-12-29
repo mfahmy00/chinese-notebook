@@ -99,7 +99,7 @@ function wordOfTheDay(host: StudyHost): Child {
   } }, ...Array.from({ length: LEVELS }, (_, i) => i + 1).map((n) => h("option", { value: String(n), selected: n === level }, `Level ${n}`)));
   return h("section", { class: "word-page daily", "aria-label": "Word of the day" },
     h("div", { class: "panel-top" }, h("h2", {}, "Word of the day"), h("span", { class: "sort" }, choose)),
-    ...(card ? [characters(card), playButtons(card), keepButton(host, card), ...definition(card), examplesFor(host.work, card)] : [h("p", { class: "quiet" }, "Opening the dictionary…")]));
+    ...(card ? [characters(card), playButtons(card), keepButton(host, card), ...definition(card), examplesFor(host, card)] : [h("p", { class: "quiet" }, "Opening the dictionary…")]));
 }
 
 export const todayView = (host: StudyHost, review: Child[]): Child[] =>
@@ -194,7 +194,7 @@ export function cardsView(host: StudyHost): Child[] {
       characters(card, current.shown ? "all" : "characters"),
       ...(current.shown
         ? [playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
-            examplesFor(host.work, card, h("p", { class: "quiet" }, aiSettings() ? "None for this word yet. Add it to your notebook and AI can write some there." : "None for this word yet.")),
+            examplesFor(host, card, h("p", { class: "quiet" }, aiSettings() ? "None for this word yet. Add it to your notebook and AI can write some there." : "None for this word yet.")),
             h("div", { class: "grades" },
             gradeButton("forgot", "Forgot", "1"), gradeButton("almost", "Almost", "2"), gradeButton("knew", "Knew it", "3", true))]
         : [h("div", { class: "grades" }, h("button", { type: "button", class: "main", "data-focus": true }, "Turn over"))])),
