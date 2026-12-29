@@ -40,6 +40,8 @@ async function call(method: string, path: string, body: object): Promise<void> {
     throw new ReminderProblem("The site can't be reached. Check your connection and try again.");
   }
   if (response.ok) return;
+  const { problem, code } = await response.json().catch(() => ({}));
+  if (problem === "push") throw new ReminderProblem(`Your device's notification service didn't take it (code ${code}). Try again in a minute.`);
   throw new ReminderProblem(response.status === 429 ? "That's a lot of tries. Wait a while, then try again."
     : response.status === 410 ? "This device stopped taking reminders. Turn them off and on again." : "The reminder couldn't be set. Try again in a minute.");
 }

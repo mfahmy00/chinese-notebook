@@ -206,7 +206,7 @@ test("a device that is gone is forgotten, one with a passing fault is not, and t
   google = () => new Response(null, { status: 500 });
   await sendReminders(env as any, device().next + 1000);
   assert.ok(device());
-  assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 502);
+  assert.deepEqual(await result(await remind("POST", "/test", { endpoint: PHONE })), [502, { problem: "push", code: 500 }]);
   google = () => new Response(null, { status: 201 });
   assert.equal((await remind("POST", "/test", { endpoint: PHONE })).status, 200);
   google = () => new Response(null, { status: 410 });

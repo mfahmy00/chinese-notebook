@@ -50,13 +50,13 @@ function passes(keys: Keys): (origin: string) => Promise<string> {
 }
 
 /** Wakes one device. "gone" means that it no longer takes reminders, for example because the app was removed. */
-async function wake(endpoint: string, pass: (origin: string) => Promise<string>): Promise<"sent" | "gone" | "failed"> {
+async function wake(endpoint: string, pass: (origin: string) => Promise<string>): Promise<{ result: "sent" | "gone" | "failed"; code: number }> {
   try {
     const response = await fetch(endpoint, { method: "POST", headers: { authorization: await pass(new URL(endpoint).origin), ttl: "7200", urgency: "high", topic: "study" }, signal: AbortSignal.timeout(8000) });
     if (!response.ok) console.log(`Reminder refused by ${new URL(endpoint).hostname}: ${response.status}`);
-    return response.ok ? "sent" : response.status === 404 || response.status === 410 ? "gone" : "failed";
+    return { result: response.ok ? "sent" : response.status === 404 || response.status === 410 ? "gone" : "failed", code: response.status };
   } catch {
-    return "failed";
+    return { result: "failed", code: 0 };
   }
 }
 
@@ -96,7 +96,7 @@ export async function sendReminders(env: Env, now = Date.now()): Promise<void> {
   const pass = passes(keys);
   await Promise.all(results.map(async ({ endpoint, zone, next, studied }) => {
     if (now - next > TOO_LATE || dateIn(zone, studied) === dateIn(zone, now)) return;
-    if ((await wake(endpoint, pass)) === "gone") await forget(db, endpoint);
+    if ((await wake(endpoint, pass)).result === "gone") await forget(db, endpoint);
   }));
 }
 const forget = (db: Database, endpoint: string) => db.prepare("DELETE FROM reminders WHERE endpoint = ?1").bind(endpoint).run();
@@ -152,9 +152,9 @@ export async function reminders(request: Request, env: Env, path: string): Promi
       // Only devices that signed up, so this can't be used to pester anyone else.
       if (!(await db.prepare("SELECT 1 AS found FROM reminders WHERE endpoint = ?1").bind(endpoint).first())) return answer(410, { problem: "gone" });
       if (tooManyTests(visitorOf(request))) return answer(429, { problem: "limit" });
-      const result = await wake(endpoint, passes(await keysFor(db, site)));
+      const { result, code } = await wake(endpoint, passes(await keysFor(db, site)));
       if (result === "gone") await forget(db, endpoint);
-      return result === "sent" ? answer(200, {}) : result === "gone" ? answer(410, { problem: "gone" }) : answer(502, { problem: "push" });
+      return result === "sent" ? answer(200, {}) : result === "gone" ? answer(410, { problem: "gone" }) : answer(502, { problem: "push", code });
     }
     return answer(405, { problem: "input" });
   } catch {
