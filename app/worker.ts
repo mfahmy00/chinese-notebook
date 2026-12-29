@@ -1,6 +1,7 @@
 // The dictionary lives here, off the main thread, so typing never stutters while it loads or searches.
 import { type Card, Dictionary, type LookupResult } from "../src/dictionary.ts";
 import type { Lesson, Part, Topic } from "../src/notebook.ts";
+import { type Row, rowOf } from "../src/rows.ts";
 import { checkLesson, checkSentences, checkTranslation, plainPhrase, type Suggestion } from "../src/prompts.ts";
 
 export type Answer = { id: number; query: string; result: LookupResult; pieces: string[] };
@@ -17,6 +18,7 @@ export type Jobs = {
   plain: { input: { chinese: string; english: string }; result: Suggestion[] | null };
   cards: { input: { ids: string[] }; result: Card[] | null };
   examples: { input: { id: string }; result: Example[] | null };
+  rows: { input: { level: number }; result: Row[] | null };
   decks: { input: Record<string, never>; result: string[][] | null };
   daily: { input: { day: number; level: number }; result: Card | null };
 };
@@ -88,6 +90,7 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
       });
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
+    case "rows": return dictionary.decks()[input.level - 1].map((id) => rowOf(dictionary.byId(id)!));
     case "decks": return dictionary.decks();
     case "daily": return dictionary.wordOfTheDay(input.day, input.level) ?? null;
   }

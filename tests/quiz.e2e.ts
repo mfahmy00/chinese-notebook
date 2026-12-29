@@ -220,6 +220,7 @@ test("a notebook from before Anki's scheduler opens with its progress", async ()
   await app.page.getByText("You remembered every one.").waitFor();
   assert.ok((await saved("電話")).review!.interval > 15);
   await app.page.locator("#to-cards").click();
+  await app.page.getByRole("link", { name: "Levels", exact: true }).click();
   await app.page.locator(".levels a").nth(1).getByText("1 to review").waitFor();
   assert.deepEqual(app.errors, []);
 });

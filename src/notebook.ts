@@ -63,7 +63,7 @@ export type SortBy = "recent" | "most" | "pinyin" | "level";
 export type Browse = { topic?: string; use?: string; level?: string; sort?: SortBy };
 const LEVELS = ["1", "2", "3", "4", "5", "6", "7"];
 
-type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed | OldPacked>; undone?: Record<string, number[]> };
+type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed | OldPacked>; undone?: Record<string, number[]>; chosen?: Record<string, number> };
 
 /** A word's progress just before an answer, for taking that answer back. */
 export type Before = { review?: Review; studied?: Packed };
@@ -80,6 +80,8 @@ export class Notebook {
   readonly #studied = new Map<string, Packed>();
   /** Answers taken back, by the second they were given. Another device may already have one, and would otherwise bring it back. */
   readonly #undone = new Map<string, number[]>();
+  /** New flashcards picked to come next, by the second that was done. Below zero when it was taken back, so another device lets go of it too. */
+  readonly #chosen = new Map<string, number>();
 
   /** Saves a word, or adds another search to one already saved. The user's own categories are never overwritten. */
   record(query: string, card: Card, at: Date = new Date()): SavedWord {
@@ -213,7 +215,15 @@ export class Notebook {
     const packed = this.#studied.get(id);
     const studied = packed && unpack(packed);
     const review = studied && studied.last > (word?.review?.last ?? "") ? studied : word?.review ?? studied;
-    return { ...(review ? { review } : {}), ...(word ? { searches: word.searches } : {}) };
+    const chosen = this.#chosen.get(id) ?? 0;
+    return { ...(review ? { review } : chosen > 0 ? { chosen } : {}), ...(word ? { searches: word.searches } : {}) };
+  }
+
+  /** Picks a new word to come first in the next round of flashcards, or takes that back. */
+  choose(id: string, on: boolean, at: Date = new Date()): void {
+    const second = Math.floor(at.getTime() / 1000);
+    // Always later than the choice it replaces, even within the same second.
+    this.#chosen.set(id, Math.max(second, Math.abs(this.#chosen.get(id) ?? 0) + 1) * (on ? 1 : -1));
   }
 
   /** Records a flashcard answer. A word that is also in the notebook has it count there too. */
@@ -361,6 +371,7 @@ export class Notebook {
       // Two answers in the same second are settled the same way on both sides.
       if (!mine || theirs[0] > mine[0] || (theirs[0] === mine[0] && String(theirs) > String(mine))) this.#studied.set(id, [...theirs]);
     }
+    for (const [id, theirs] of other.#chosen) if (Math.abs(theirs) > Math.abs(this.#chosen.get(id) ?? 0)) this.#chosen.set(id, theirs);
     for (const [id, at] of other.#removed) if (at > (this.#removed.get(id) ?? "")) this.#removed.set(id, at);
     for (const [id, at] of this.#removed) {
       const word = this.#words.get(id);
@@ -381,7 +392,9 @@ export class Notebook {
   }
 
   save(): string {
-    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}), ...(this.#studied.size ? { studied: Object.fromEntries(this.#studied) } : {}), ...(this.#undone.size ? { undone: Object.fromEntries(this.#undone) } : {}) } satisfies Saved);
+    // Once a word was begun, having picked it no longer matters.
+    const chosen = [...this.#chosen].filter(([id]) => !this.#studied.has(id) && !this.#words.get(id)?.review);
+    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}), ...(this.#studied.size ? { studied: Object.fromEntries(this.#studied) } : {}), ...(this.#undone.size ? { undone: Object.fromEntries(this.#undone) } : {}), ...(chosen.length ? { chosen: Object.fromEntries(chosen) } : {}) } satisfies Saved);
   }
 
   /** The same text for the same content, whatever order it was added in. For telling whether two copies differ. */
@@ -405,6 +418,7 @@ export class Notebook {
     for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
     for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
     for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed.length === 5 ? pack(unpack(packed)) : packed);
+    for (const [id, at] of Object.entries(data.chosen ?? {})) notebook.#chosen.set(id, at);
     // Devices that haven't been opened for two months are no longer waited for.
     const longAgo = Date.now() / 1000 - UNDONE_FOR;
     for (const [id, all] of Object.entries(data.undone ?? {})) {

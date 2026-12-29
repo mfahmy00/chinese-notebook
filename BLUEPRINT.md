@@ -85,9 +85,19 @@ The app opens with only a search box, in the middle of the screen. The menu lead
 
 - The word of the day is worked out from the date, so it needs no connection and is the same on every device. It comes from level 1, or another level you choose. None repeats until every suitable word of that level has had a turn.
 
-**Flashcards** is a section of its own, with nothing around the cards: no search or word lists. Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook. Tapping a sentence takes it apart word by word, and each word can be added too.
+**Flashcards** is a section of its own, with nothing around the cards: no search or word lists from elsewhere. It has two sides, and opens on the one used last.
 
-- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Each round has those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
+- **My notebook**: the saved words, the saved sentences, or both together. Studying them is the same review as on the Today page, so an answer in one place counts in the other.
+- **Levels**: a deck for each level of Taiwan's list, about 14,000 words, most common first.
+
+Each deck has a page with a way to study and its whole list to look through (`app/browse.ts`). A word in the list opens its card, and a swipe, the arrow keys or the buttons lead to the next one.
+
+- **Nothing is downloaded for a level.** The whole dictionary, with levels and example sentences, is on the device since the first visit. Only the voice needs a connection the first time a word is heard.
+- **Looking changes nothing.** Seeing a word isn't remembering it, so it doesn't affect the schedule, and it isn't synced. Only the place where someone stopped is kept, on that device.
+- **"Learn this word"** puts a new word at the front of the next round, on every device. It still counts as one of the day's new words.
+- Long lists are drawn 60 words at a time as they are scrolled.
+- Turned over, a card shows the full definition, example sentences, and a button that adds the word to your notebook. Tapping a sentence takes it apart word by word, and each word can be added too.
+- Each round of a level has the words picked by hand, those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
 - **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
 
 ## The notebook page

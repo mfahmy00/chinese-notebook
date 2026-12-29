@@ -9,7 +9,17 @@ const dictionary = loadDictionary();
 /** Answers are looked for below the card only, since an example sentence is a button too and may say "easy" or "good". */
 const button = (name: string | RegExp) =>
   (["Again", "Hard", "Good", "Easy"].includes(String(name)) ? app.page.locator(".grades") : app.page).getByRole("button", { name });
-const openCards = () => app.page.locator("#to-cards").click();
+/** The levels in the Flashcards section, whichever side of it was open last. */
+const openCards = async () => {
+  await app.page.locator("#to-cards").click();
+  await app.page.getByRole("link", { name: "Levels", exact: true }).click();
+};
+/** Opens a level and starts studying it. */
+const study = async (n: number) => {
+  await level(n).click();
+  await app.page.getByRole("link", { name: "Study", exact: true }).click();
+};
+const allLevels = () => app.page.getByRole("link", { name: "← Flashcards" }).click();
 const level = (n: number) => app.page.locator(".levels a").nth(n - 1);
 const face = () => app.page.locator(".flashcard .box").allInnerTexts().then((t) => t.join(""));
 const dailyWord = () => app.page.locator(".daily .box").allInnerTexts().then((t) => t.join(""));
@@ -69,7 +79,8 @@ test("the word of the day changes at midnight, follows the chosen level, and can
 
 test("flashcards hide the answer until turned, and progress is kept", async () => {
   await openCards();
-  await level(2).getByText("Start").click();
+  await level(2).getByText("Start").waitFor();
+  await study(2);
   await button("Turn over").waitFor();
   const first = dictionary.byId(dictionary.decks()[1][0])!;
   assert.equal(await face(), first.traditional);
@@ -99,12 +110,13 @@ test("flashcards hide the answer until turned, and progress is kept", async () =
   assert.equal(await app.page.locator("#total").textContent(), "");
   await button("Add it to my notebook").click();
   await app.page.locator("#total").getByText("1").waitFor();
-  await app.page.getByText("All levels").click();
+  await app.page.getByText(/^Back to Level/).click();
+  await allLevels();
   await level(2).getByText("10 of 443 learned").waitFor();
   await app.page.reload();
   await level(2).getByText("10 of 443 learned").waitFor();
   // A new round goes on to other words, once the day's limit is passed.
-  await level(2).click();
+  await study(2);
   await app.page.getByText("That's your 10 new words for today").waitFor();
   await button("10 more new words").click();
   await button("Turn over").waitFor();
@@ -119,8 +131,9 @@ test("leaving in the middle keeps your place, and a level can be opened directly
   await button("Hard").click();
   await app.page.getByText("Level 3 · 9 new · 1 learning").waitFor();
   await app.page.getByText("Stop here").click();
+  await allLevels();
   await level(3).getByText("1 to review").waitFor();
-  await level(3).click();
+  await study(3);
   await app.page.getByText("Level 3 · 9 new · 1 learning").waitFor();
 });
 
@@ -134,7 +147,7 @@ test("nothing on the new pages runs off a small phone, and a turned card shows i
   await openCards();
   await level(1).waitFor();
   assert.ok(await fits());
-  await level(1).click();
+  await study(1);
   await button("Turn over").click();
   await button("Good").waitFor();
   assert.ok(await fits());
@@ -157,7 +170,7 @@ test("the flashcard section stands alone: no search, word list, word of the day 
   };
   await level(1).waitFor();
   await alone();
-  await level(1).click();
+  await study(1);
   await button("Turn over").waitFor();
   await alone();
   assert.equal(await app.page.locator("#to-cards").getAttribute("aria-current"), "page");
@@ -170,7 +183,7 @@ test("the flashcard section stands alone: no search, word list, word of the day 
 test("a turned card has the definition, example sentences and a way into the notebook, and keeps your place", async () => {
   const words = dictionary.decks()[1].map((id) => dictionary.byId(id)!);
   await openCards();
-  await level(2).click();
+  await study(2);
   await button("Turn over").click();
   const card = app.page.locator(".flashcard");
   assert.deepEqual(await card.locator(".meanings li").allTextContents(), words[0].english);
@@ -191,7 +204,7 @@ test("a turned card has the definition, example sentences and a way into the not
 test("without the example file, a card still shows its definition", async () => {
   await app.page.context().route("**/examples.tsv", (route) => route.abort());
   await openCards();
-  await level(1).click();
+  await study(1);
   await button("Turn over").click();
   await app.page.locator(".flashcard").getByText("None for this word yet.").waitFor();
   await app.page.locator(".flashcard .meanings li").first().waitFor();
@@ -283,16 +296,17 @@ test("the options are saved as they are chosen, and can go back to the usual one
 test("the daily limit covers all levels, and can be passed for today", async () => {
   await choose({ fresh: 5, round: 20 });
   await app.page.getByText("Today: 0 of 5 new, 0 reviewed").waitFor();
-  await level(2).click();
+  await study(2);
   await app.page.getByText("Level 2 · 5 new").waitFor();
   for (let i = 0; i < 5; i++) {
     await button("Turn over").click();
     await button("Easy").click();
   }
   await app.page.getByText("That's your 5 new words for today").waitFor();
-  await app.page.getByText("All levels").click();
+  await app.page.getByText(/^Back to Level/).click();
+  await allLevels();
   await app.page.getByText("Today: 5 of 5 new, 0 reviewed").waitFor();
-  await level(3).click();
+  await study(3);
   await app.page.getByText("That's enough for today.").waitFor();
   await button("10 more new words").click();
   await app.page.getByText("Level 3 · 10 new").waitFor();
@@ -379,7 +393,8 @@ test("undo brings the last cards back one by one, answer showing, also from the 
   await button("Undo").click();
   await app.page.getByText("Level 2 · 1 new").waitFor();
   await button("Easy").click();
-  await app.page.getByText("All levels").click();
+  await app.page.getByText(/^Back to Level/).click();
+  await allLevels();
   await level(2).getByText("5 of 443 learned").waitFor();
   await app.page.getByText("Today: 5 of 10 new, 0 reviewed").waitFor();
   assert.deepEqual(app.errors, []);

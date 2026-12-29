@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
 import { Notebook } from "../src/notebook.ts";
-import { cluesFor, deckProgress, pickCards } from "../src/review.ts";
+import { findRows, rowOf } from "../src/rows.ts";
+import { cluesFor, deckProgress, pickCards, stageOf } from "../src/review.ts";
 
 const dictionary = loadDictionary();
 const decks = dictionary.decks();
@@ -170,4 +171,43 @@ test("an answer from a quiz can be taken back too", () => {
   notebook.undo(id, before);
   notebook.merge(other);
   assert.equal(notebook.progress(id).review!.state, "review");
+});
+
+test("a word picked to come next goes first, on every device, until it is begun or let go", () => {
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+  const phone = new Notebook();
+  const next = (notebook: Notebook, limit = 10, fresh = Infinity) => pickCards([a, b, c, d], (id) => notebook.progress(id), at(60), limit, { fresh, reviews: Infinity });
+  phone.study(a, "again", at(0));
+  phone.choose(d, true, at(1));
+  phone.choose(c, true, at(2));
+  assert.deepEqual(next(phone), [d, c, a, b]);
+  // It counts as one of the day's new words.
+  assert.deepEqual(next(phone, 10, 1), [d, a]);
+  const laptop = Notebook.load(phone.save());
+  assert.deepEqual(next(laptop), [d, c, a, b]);
+  phone.choose(d, false, at(2));
+  laptop.merge(Notebook.load(phone.save()));
+  assert.deepEqual(next(laptop), [c, a, b, d]);
+  assert.equal(laptop.fingerprint(), phone.fingerprint());
+  // Two taps within the same second still end with the last one.
+  phone.choose(d, true, at(2));
+  laptop.merge(phone);
+  assert.equal(laptop.progress(d).chosen !== undefined, true);
+  // Once begun, it is no longer kept, and is there again if that answer is taken back.
+  const before = phone.before(c);
+  phone.study(c, "easy", at(3));
+  assert.equal(Object.keys(JSON.parse(phone.save()).chosen).length, 1);
+  phone.undo(c, before);
+  assert.ok(phone.progress(c).chosen);
+  assert.deepEqual([stageOf(phone.progress(a)), stageOf(phone.progress(b)), stageOf(phone.progress(c))], ["learning", "new", "next"]);
+});
+
+test("a long list can be searched by script, sound or English", () => {
+  const rows = decks[1].map((id) => rowOf(dictionary.byId(id)!));
+  const find = (query: string) => findRows(rows, query).map((r) => r.traditional);
+  for (const query of ["銀行", "银行", "yinhang", "yin2 hang2", "yínháng", "ㄧㄣˊ", "bank"]) assert.ok(find(query).includes("銀行"), query);
+  assert.ok(!find("yin1").includes("銀行"));
+  assert.ok(!find("ank").includes("銀行"));
+  assert.deepEqual(find("(*"), []);
+  assert.equal(find("  ").length, rows.length);
 });

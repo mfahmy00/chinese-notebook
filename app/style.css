@@ -225,6 +225,28 @@ summary { min-height: 1.75rem; }
 .grades .main small { color: inherit; }
 .no-bopomofo .square { grid-template-columns: var(--size); }
 .no-bopomofo { column-gap: .6rem; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 1rem; border: 2px solid var(--blue); border-radius: 6px; overflow: hidden; }
+.tab { padding: .6rem .5rem; text-align: center; text-decoration: none; font-weight: 600; }
+.tab[aria-current] { background: var(--blue); color: var(--on-blue); }
+a.action { display: inline-flex; align-items: center; text-decoration: none; }
+.play > .action + .quiet { align-self: center; }
+.find { width: 100%; font-size: 1.05rem; padding: .6rem .75rem; background: var(--sheet); border: 2px solid var(--grid); border-radius: 4px; margin-top: .75rem; }
+.words.browse a { grid-template-columns: minmax(3.6rem, auto) 1fr auto; align-items: center; min-height: 3.4rem; }
+.words.browse .word { font-size: 1.7rem; max-width: 11rem; }
+.browse .about { display: grid; min-width: 0; }
+.browse .about > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browse .end { height: 1px; border: 0; }
+.stage { font-size: .8rem; color: var(--blue); white-space: nowrap; }
+.stage.learned { color: var(--soft); }
+.see { touch-action: pan-y pinch-zoom; transition: transform .2s, opacity .2s; }
+.steps-bar { display: grid; grid-template-columns: 4rem 1fr 4rem; align-items: center; text-align: center; }
+.steps-bar .step { font-size: 1.4rem; }
+.steps-bar button:disabled { opacity: .35; }
+.from-right { animation: from-right .22s ease-out; }
+.from-left { animation: from-left .22s ease-out; }
+@keyframes from-right { from { transform: translateX(3rem); opacity: 0; } }
+@keyframes from-left { from { transform: translateX(-3rem); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .from-right, .from-left { animation: none; } }
 .listen { display: grid; justify-items: center; gap: .75rem; padding: 1rem 0; }
 .word-page .listen .listen-again { width: 5.5rem; height: 5.5rem; padding: 0 0 0 .3rem; font-size: 2rem; border-radius: 50%; }
 .today-count { color: var(--blue); margin-top: .25rem; }

@@ -9,7 +9,11 @@ const PAGE = "#review";
 
 type Host = { notebook: () => Notebook; save: () => void; redraw: () => void };
 
-type Quiz = {
+/** Which words a quiz is about, and where it goes back to. */
+type About = { home: string; only: (word: SavedWord) => boolean };
+const EVERYTHING: About = { home: "#today", only: () => true };
+
+type Quiz = About & {
   /** Words still to answer. A word being learned stays until its steps are done. */
   queue: string[];
   total: number;
@@ -27,29 +31,36 @@ let quiz: Quiz | null = null;
 
 export const onQuizPage = () => location.hash === PAGE;
 
-const quizOf = (words: SavedWord[]): Quiz =>
-  ({ queue: words.map((w) => w.card.id), total: words.length, forgotten: new Set(), answer: null, said: false, peeked: false, past: [] });
+/** The page the quiz was started from. */
+export const quizHome = () => quiz?.home ?? EVERYTHING.home;
+
+const quizOf = (words: SavedWord[], about: About): Quiz =>
+  ({ ...about, queue: words.map((w) => w.card.id), total: words.length, forgotten: new Set(), answer: null, said: false, peeked: false, past: [] });
 
 /** The words to review now, as far as today's limits allow. */
-export const dueWords = (notebook: Notebook, limit = Infinity) => pickForQuiz(notebook.words(), new Date(), limit, false, allowed(notebook, "quizzes"));
+export const dueWords = (notebook: Notebook, limit = Infinity, only = EVERYTHING.only) => pickForQuiz(notebook.words().filter(only), new Date(), limit, false, allowed(notebook, "quizzes"));
 
 /** When a daily limit holds words back, says so and offers to go on. Nothing otherwise. */
-export function heldBack(notebook: Notebook, go: () => void): Child[] {
-  const waiting = pickForQuiz(notebook.words(), new Date(), Infinity);
+export function heldBack(notebook: Notebook, go: () => void, only = EVERYTHING.only): Child[] {
+  const waiting = pickForQuiz(notebook.words().filter(only), new Date(), Infinity);
   return pastLimit(notebook, "quizzes", { fresh: waiting.filter((w) => !w.review).length, reviews: waiting.filter((w) => w.review).length }, go);
 }
 
-export function startQuiz(words: SavedWord[], redraw: () => void): void {
-  quiz = quizOf(words);
+export function startQuiz(words: SavedWord[], redraw: () => void, about = EVERYTHING): void {
+  quiz = quizOf(words, about);
   if (onQuizPage()) redraw();
   else location.hash = PAGE;
 }
+
+const homeLink = (home: string) => h("a", { class: "back", href: home }, home === EVERYTHING.home ? "Back to Today" : "Back to Flashcards");
 
 const button = (label: string, click: () => void, props: Record<string, string> = {}, ...more: Child[]) =>
   h("button", { type: "button", class: "action", ...props, click }, label, ...more);
 
 function finished(host: Host, done: Quiz, undo: Child): Child[] {
-  const left = dueWords(host.notebook());
+  const { home, only } = done;
+  const next = () => startQuiz(dueWords(host.notebook(), prefs().study.round, only), host.redraw, { home, only });
+  const left = dueWords(host.notebook(), Infinity, only);
   const missed = [...done.forgotten].map((id) => host.notebook().get(id)).filter((w) => w !== undefined);
   return [
     h("h1", {}, missed.length ? `${done.total - missed.length} of ${done.total} remembered first time` : "You remembered every one."),
@@ -57,20 +68,20 @@ function finished(host: Host, done: Quiz, undo: Child): Child[] {
     missed.length > 0 && h("div", { class: "chips" }, ...missed.map((w) =>
       h("a", { class: "chip han", href: wordLink(w.card.id) }, `${w.card.traditional} ${w.card.pinyin}`))),
     h("div", { class: "play" },
-      left.length > 0 && button(`Keep going (${left.length} left)`, () => startQuiz(left.slice(0, prefs().study.round), host.redraw), { "data-focus": "" }),
-      h("a", { class: "back", href: "#today" }, "Back to Today"), undo),
-    ...(left.length ? [] : heldBack(host.notebook(), () => startQuiz(dueWords(host.notebook(), prefs().study.round), host.redraw))),
+      left.length > 0 && button(`Keep going (${left.length} left)`, next, { "data-focus": "" }),
+      homeLink(home), undo),
+    ...(left.length ? [] : heldBack(host.notebook(), next, only)),
   ];
 }
 
 export function quizView(host: Host): Child[] {
   const notebook = host.notebook();
   // Opened directly, for example after a reload: begin with whatever is due.
-  quiz ??= quizOf(dueWords(notebook, prefs().study.round));
+  quiz ??= quizOf(dueWords(notebook, prefs().study.round), EVERYTHING);
   const current = quiz;
   if (!current.total) {
     quiz = null;
-    return [h("h1", {}, "Nothing to review right now."), h("a", { class: "back", href: "#today" }, "Back to Today")];
+    return [h("h1", {}, "Nothing to review right now."), homeLink(current.home)];
   }
   // A word may have been removed since the quiz began.
   while (current.queue.length && !notebook.get(current.queue[0])) {
@@ -111,7 +122,7 @@ export function quizView(host: Host): Child[] {
   };
 
   const top = h("div", { class: "quiz-top" },
-    h("span", { class: "quiet" }, leftOver(current.queue.map(progress))), h("span", { class: "row" }, undo, h("a", { href: "#today" }, "Stop here")));
+    h("span", { class: "quiet" }, leftOver(current.queue.map(progress))), h("span", { class: "row" }, undo, h("a", { href: current.home }, "Stop here")));
   const meanings = h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));
 
   if (kind !== "write") {

@@ -17,8 +17,10 @@ import { isSorting, sortInBackground } from "./sorter.ts";
 import { examplesFor } from "./examples.ts";
 import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
 import { onOptionsPage, optionsLink, optionsView } from "./options.ts";
-import { dueWords, heldBack, onQuizPage, quizView, startQuiz } from "./quiz.ts";
-import { cardsView, onCards, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
+import { dueWords, heldBack, onQuizPage, quizHome, quizView, startQuiz } from "./quiz.ts";
+import { forgetPlaces, returnToRow } from "./browse.ts";
+import type { StudyHost } from "./card.ts";
+import { cardsView, onCards, onCardsPage, onTodayPage, stage, startOver, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { findReminders, noteForReminder, remindersOff, stopReminders } from "./reminder.ts";
@@ -120,6 +122,7 @@ async function clearDevice(): Promise<void> {
   forgetAi();
   forgetPrefs();
   await forgetAnswers();
+  forgetPlaces();
   await forgetSounds();
   await stopReminders();
   // Photos kept by earlier versions, which had pictures.
@@ -140,7 +143,7 @@ async function refreshWords(): Promise<void> {
   if (onNotebookPage() || onTodayPage()) showMain();
 }
 
-const studying: StudyHost = { notebook: () => notebook, save, redraw: () => showMain(), ready: () => dictionaryState === "ready", work };
+const studying: StudyHost = { notebook: () => notebook, save, redraw: () => showMain(), chose: startOver, ready: () => dictionaryState === "ready", work };
 
 const sort = () => void sortInBackground({
   notebook: () => notebook,
@@ -482,7 +485,7 @@ function showMain(): void {
   // Flashcards are only for studying: no search box, word list or anything else around them.
   document.body.classList.toggle("studying", Boolean(cards));
   for (const link of document.querySelectorAll("nav a")) {
-    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : link.id === "to-cards" ? Boolean(cards) : today || Boolean(quiz);
+    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : link.id === "to-cards" ? Boolean(cards) || (Boolean(quiz) && quizHome() !== "#today") : today || (Boolean(quiz) && quizHome() === "#today");
     if (here) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
@@ -536,7 +539,7 @@ addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
   if (!openWordId() && !onOptionsPage()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
   showMain();
-  scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
+  if (!returnToRow()) scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
 onChangedElsewhere(() => { notebook = openNotebook().notebook; showSaved(); showMain(); });
 
@@ -576,7 +579,7 @@ const checkGoogle = () => {
     if (!location.hash) showMain();
   });
 };
-followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash === "#flashcards"));
+followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash.startsWith("#flashcards")));
 checkGoogle();
 noteForReminder(() => notebook);
 addEventListener("online", checkGoogle);

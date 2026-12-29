@@ -1,34 +1,28 @@
 // The Today page, with the word of the day and today's review, and the separate Flashcards section.
 import { type Card, LEVELS } from "../src/dictionary.ts";
-import type { Before, Notebook } from "../src/notebook.ts";
+import type { Before } from "../src/notebook.ts";
 import { cluesFor, deckProgress, faceFor, type Grade, isDue, leftOver, lineUp, pickCards, whenDue } from "../src/review.ts";
 import { changed } from "./account.ts";
 import { aiSettings } from "./ai.ts";
 import { examplesFor } from "./examples.ts";
+import { browseView, deckLink, isBrowsing, MINE } from "./browse.ts";
+import { definition, keepButton, type StudyHost } from "./card.ts";
 import { allowed, optionsLink, pastLimit } from "./options.ts";
-import { characters, type Child, gradeButtons, gradeHint, h, listenTo, notify, playButtons, undoButton, wordLink } from "./parts.ts";
+import { characters, type Child, gradeButtons, gradeHint, h, listenTo, notify, playButtons, undoButton } from "./parts.ts";
 import { NO_LIMIT, prefs, setPrefs } from "./prefs.ts";
 import { speak } from "./voice.ts";
-import type { Jobs } from "./worker.ts";
+import { dueWords } from "./quiz.ts";
 
 const TODAY = "#today";
-const FLASHCARDS = "#flashcards";
 const CARDS = /^#cards=([1-7])$/;
 
 export const onTodayPage = () => location.hash === TODAY;
 const levelIn = (hash: string) => Number(hash.match(CARDS)?.[1] ?? 0);
 const openLevel = () => levelIn(location.hash);
-/** The list of levels, or a round of cards. */
-export const onCards = (hash: string) => hash === FLASHCARDS || levelIn(hash) > 0;
+const TABS = /^#flashcards(?:=(notebook|levels))?$/;
+/** The section's first page, a list or card in it, or a round of cards. */
+export const onCards = (hash: string) => TABS.test(hash) || levelIn(hash) > 0 || isBrowsing(hash);
 export const onCardsPage = () => onCards(location.hash);
-
-export type StudyHost = {
-  notebook: () => Notebook;
-  save: () => void;
-  redraw: () => void;
-  ready: () => boolean;
-  work: <K extends keyof Jobs>(job: K, input: Jobs[K]["input"]) => Promise<Jobs[K]["result"]>;
-};
 
 /** "Basic" and so on, as Taiwan's list groups its levels. */
 export const stage = (level: number) => (level <= 3 ? "basic" : level <= 5 ? "intermediate" : "advanced");
@@ -62,32 +56,6 @@ const fetchDecks = (host: StudyHost) => fetchOnce(host, "decks", async () => Boo
 
 // ------------------------------------------------------------------ The Today page
 
-/** Saves a word the page offers, or opens it when it is already in the notebook. */
-function keepButton(host: StudyHost, card: Card): HTMLElement {
-  if (host.notebook().get(card.id)) return h("a", { href: wordLink(card.id) }, "Open in my notebook");
-  return h("button", { type: "button", class: "link", click: () => {
-    host.notebook().record(card.traditional, card);
-    host.save();
-    host.redraw();
-  } }, "Add to my notebook");
-}
-
-/** Everything the dictionary says about a word. */
-function definition(card: Card): Child[] {
-  const fact = (name: string, value: Child) => value && [h("dt", {}, name), h("dd", {}, value)];
-  const han = (text: string, lang = "zh-Hant") => h("span", { class: "han big", lang }, text);
-  return [
-    h("ol", { class: "meanings" }, ...card.english.map((e) => h("li", {}, e))),
-    h("dl", {}, ...[
-      fact("Linguistic use", card.partsOfSpeech.join(", ")),
-      fact("Simplified", card.simplified !== card.traditional && han(card.simplified, "zh-Hans")),
-      fact("In Taiwan", card.taiwan && `${card.taiwan.pinyin} ${card.taiwan.bopomofo}`),
-      fact("Also read", card.otherReadings.join(", ")),
-      fact("Measure words", card.measureWords.length > 0 && han(card.measureWords.join("、"))),
-    ].flatMap((f) => f || [])),
-  ];
-}
-
 function wordOfTheDay(host: StudyHost): Child {
   const level = prefs().daily;
   const key = `${today()} ${level}`;
@@ -114,27 +82,81 @@ export const todayView = (host: StudyHost, review: Child[]): Child[] =>
 
 // ------------------------------------------------------------------ Flashcards
 
-function levels(host: StudyHost): Child[] {
-  if (!decks) fetchDecks(host);
+const TAB = "chinese-notebook-tab";
+/** The side of the section to show: the one asked for, the one used last, or the notebook once there is something in it. */
+function openTab(host: StudyHost): "notebook" | "levels" {
+  const asked = location.hash.match(TABS)?.[1] ?? localStorage.getItem(TAB);
+  if (asked === "notebook" || asked === "levels") {
+    localStorage.setItem(TAB, asked);
+    return asked;
+  }
+  return host.notebook().words().length ? "notebook" : "levels";
+}
+
+/** One line of either side: a deck, how far along it is, and what waits in it. */
+function deckLine(href: string, name: string, about: string, status: string, learned: number, size: number): HTMLElement {
+  return h("li", {}, h("a", { href },
+    h("strong", {}, name), h("span", { class: "quiet" }, about), h("span", { class: "status" }, status),
+    h("progress", { max: String(size), value: String(learned), "aria-hidden": "true" }),
+    h("small", {}, `${learned.toLocaleString()} of ${size.toLocaleString()} learned`)));
+}
+
+function firstPage(host: StudyHost): Child[] {
   // Coming back here ends a finished round, so choosing its level again starts a new one.
   if (!session?.queue.length) session = null;
+  const tab = openTab(host);
+  const link = (to: typeof tab, name: string) => h("a", { class: "tab", href: `#flashcards=${to}`, "aria-current": tab === to ? "true" : undefined }, name);
+  const { fresh, reviews } = host.notebook().doneToday(tab === "levels" ? "cards" : "quizzes", new Date());
+  const limit = prefs().study.fresh;
+  return [
+    h("div", { class: "panel-top" }, h("h1", {}, "Flashcards"), optionsLink()),
+    h("div", { class: "tabs" }, link("notebook", "My notebook"), link("levels", "Levels")),
+    h("p", { class: "today-count" }, `Today: ${fresh}${limit === NO_LIMIT ? "" : ` of ${limit}`} new, ${reviews} reviewed`),
+    ...(tab === "levels" ? levels(host) : mine(host))];
+}
+
+function mine(host: StudyHost): Child[] {
+  const notebook = host.notebook();
+  const all = notebook.words();
+  if (!all.length) return [h("p", {}, "Words and sentences you look up and save will be here to study."), h("p", {}, h("a", { href: "#" }, "Look up a word"))];
+  const lines = Object.entries(MINE).map(([deck, { name, only }]) => {
+    const words = all.filter(only);
+    if (!words.length) return null;
+    const { learned } = deckProgress(words.map((w) => w.card.id), (id) => notebook.progress(id), new Date());
+    const due = dueWords(notebook, Infinity, only).length;
+    return deckLine(deckLink(deck), name, "", due ? `${due} to study` : "Up to date", learned, words.length);
+  }).filter(Boolean);
+  // With only words, or only sentences, "everything" would be the same list again.
+  return [h("p", { class: "quiet" }, "What you've looked up and saved."), h("ul", { class: "levels" }, ...(lines.length === 2 ? lines.slice(0, 1) : lines))];
+}
+
+function levels(host: StudyHost): Child[] {
+  if (!decks) fetchDecks(host);
   const now = new Date();
   const progress = (id: string) => host.notebook().progress(id);
-  const { fresh, reviews } = host.notebook().doneToday("cards", now);
-  const limit = prefs().study.fresh;
-  return [h("div", { class: "panel-top" }, h("h1", {}, "Flashcards"), optionsLink()), h("p", { class: "quiet" }, "Choose a level. The most common words come first."),
-    h("p", { class: "today-count" }, `Today: ${fresh}${limit === NO_LIMIT ? "" : ` of ${limit}`} new, ${reviews} reviewed`),
+  return [h("p", { class: "quiet" }, "All the words of Taiwan's official list, to look through or study."),
     decks ? h("ul", { class: "levels" }, ...decks.map((deck, i) => {
       const { seen, learned, due } = deckProgress(deck, progress, now);
-      return h("li", {}, h("a", { href: `#cards=${i + 1}` },
-        h("strong", {}, `Level ${i + 1}`), h("span", { class: "quiet" }, stage(i + 1)),
-        h("span", { class: "status" }, due ? `${due} to review` : learned === deck.length ? "All learned" : seen ? "Continue" : "Start"),
-        h("progress", { max: String(deck.length), value: String(learned), "aria-hidden": "true" }),
-        h("small", {}, `${learned.toLocaleString()} of ${deck.length.toLocaleString()} learned`)));
+      return deckLine(deckLink(String(i + 1)), `Level ${i + 1}`, stage(i + 1), due ? `${due} to review` : learned === deck.length ? "All learned" : seen ? "Continue" : "Start", learned, deck.length);
     })) : h("p", { class: "quiet" }, "Opening the dictionary…")];
 }
 
-const back = () => h("a", { class: "back", href: FLASHCARDS }, "All levels");
+/** What a level's own page shows above its list. */
+function studyLevel(host: StudyHost, level: number): { study: Child[]; note: string } {
+  const note = `${stage(level)[0].toUpperCase()}${stage(level).slice(1)} · `;
+  if (!decks) {
+    fetchDecks(host);
+    return { study: [], note };
+  }
+  const waiting = session?.level === level && session.queue.length ? session.queue.map((c) => c.id) : nextCards(host, level);
+  return { note, study: [h("div", { class: "play" }, h("a", { class: "action", href: `#cards=${level}` }, "Study"),
+    h("span", { class: "quiet" }, waiting.length ? leftOver(waiting.map((id) => host.notebook().progress(id))) : "Nothing left for today"))] };
+}
+
+/** Lets a word picked just now come first, even when a round was already under way. What was answered is kept. */
+export const startOver = (deck: string) => { if (session?.level === Number(deck)) session = null; };
+
+const back = (level: number) => h("a", { class: "back", href: deckLink(String(level)) }, `Back to Level ${level}`);
 
 /** The next cards of a level that today's limits allow. */
 const nextCards = (host: StudyHost, level: number, limit = Infinity) =>
@@ -174,25 +196,26 @@ function finished(host: StudyHost, { level, total, forgotten }: Session, undo: C
       host.save();
       host.redraw();
     } }, unsaved.length === 1 ? "Add it to my notebook" : "Add them to my notebook")),
-    h("div", { class: "play" }, more && h("button", { type: "button", class: "action", "data-focus": true, click: () => { session = null; host.redraw(); } }, `More of Level ${level}`), back(), undo),
+    h("div", { class: "play" }, more && h("button", { type: "button", class: "action", "data-focus": true, click: () => { session = null; host.redraw(); } }, `More of Level ${level}`), back(level), undo),
     ...(more ? [] : whatIsLeft(host, level)),
   ];
 }
 
 export function cardsView(host: StudyHost): Child[] {
   const level = openLevel();
-  if (!level) return levels(host);
+  if (isBrowsing(location.hash)) return browseView(host, (n) => studyLevel(host, n));
+  if (!level) return firstPage(host);
   if (session?.level !== level) {
     session = null;
     begin(host, level);
-    return [h("p", { class: "quiet" }, "Opening the dictionary…"), back()];
+    return [h("p", { class: "quiet" }, "Opening the dictionary…"), back(level)];
   }
   const current = session;
   if (!current.total) {
     const left = whatIsLeft(host, level);
-    if (left.length) return [h("h1", {}, "That's enough for today."), ...left, back()];
+    if (left.length) return [h("h1", {}, "That's enough for today."), ...left, back(level)];
     const { next } = deckProgress(decks![level - 1], (id) => host.notebook().progress(id), new Date());
-    return [h("h1", {}, `You're up to date with Level ${level}.`), h("p", {}, next ? `More to review ${whenDue(next, new Date())}.` : ""), back()];
+    return [h("h1", {}, `You're up to date with Level ${level}.`), h("p", {}, next ? `More to review ${whenDue(next, new Date())}.` : ""), back(level)];
   }
 
   const progress = (c: Card) => host.notebook().progress(c.id);
@@ -232,7 +255,7 @@ export function cardsView(host: StudyHost): Child[] {
     : face === "write" ? [h("p", { class: "clue" }, cluesFor(card).join("; ")), characters(card, "nothing", spelling)]
       : [characters(card, "characters", spelling)];
   return [
-    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${leftOver(current.queue.map(progress))}`), h("span", { class: "row" }, undo, h("a", { href: FLASHCARDS }, "Stop here"))),
+    h("div", { class: "quiz-top" }, h("span", { class: "quiet" }, `Level ${level} · ${leftOver(current.queue.map(progress))}`), h("span", { class: "row" }, undo, h("a", { href: deckLink(String(level)) }, "Stop here"))),
     // The whole card can be tapped, like turning over a paper one. The button does the same for keyboards and screen readers.
     h("article", { class: `word-page flashcard${current.shown ? "" : " face-down"}`, click: current.shown ? undefined : turn },
       ...(current.shown

@@ -63,7 +63,10 @@ function dayStart(at: Date): Date {
 }
 
 /** What reviewing needs to know. A flashcard's word may never have been looked up, so it can have no searches. */
-export type Reviewed = Pick<SavedWord, "review"> & Partial<Pick<SavedWord, "searches">>;
+export type Reviewed = Pick<SavedWord, "review"> & Partial<Pick<SavedWord, "searches">> & {
+  /** When it was picked to be learned next, in seconds, while it is still new. */
+  chosen?: number;
+};
 
 /** Looking a word up again after reviewing it is a sign it was forgotten. */
 function lookedUpAgain(word: Reviewed): boolean {
@@ -208,11 +211,13 @@ function within<T extends { word: Reviewed }>(items: T[], left: Allowance): T[] 
   return items.filter(({ word }) => isLearning(word) || (word.review ? reviews-- > 0 : fresh-- > 0));
 }
 
-/** The next cards of a deck: those due for review, longest waiting first, then new ones in the deck's order. */
+/** The next cards of a deck: new ones picked by hand, then those due for review, longest waiting first, then new ones in the deck's order. */
 export function pickCards(deck: string[], progress: (id: string) => Reviewed, now: Date, limit: number, left = NO_LIMIT): string[] {
   const seen = deck.map((id) => ({ id, word: progress(id) }));
   const due = seen.filter(({ word }) => word.review && isDue(word, now)).sort((a, b) => a.word.review!.due.localeCompare(b.word.review!.due));
-  return within([...due, ...seen.filter(({ word }) => !word.review)], left).slice(0, limit).map(({ id }) => id);
+  const fresh = seen.filter(({ word }) => !word.review);
+  const chosen = fresh.filter(({ word }) => word.chosen).sort((a, b) => a.word.chosen! - b.word.chosen!);
+  return within([...chosen, ...due, ...fresh.filter(({ word }) => !word.chosen)], left).slice(0, limit).map(({ id }) => id);
 }
 
 /** How far you are in a deck. A word counts as learned once it is past its first steps, until it is forgotten. */
@@ -234,6 +239,10 @@ export function pickForQuiz(words: SavedWord[], now: Date, limit: number, early 
   const later = words.filter((w) => !isDue(w, now)).sort((a, b) => a.review!.due.localeCompare(b.review!.due));
   return within([...due, ...(early ? later : [])].map((word) => ({ word })), left).slice(0, limit).map(({ word }) => word);
 }
+
+/** Where someone is with a word: not begun, picked to come next, in its first steps, or past them. */
+export type Stage = "new" | "next" | "learning" | "learned";
+export const stageOf = ({ review, chosen }: Reviewed): Stage => (review ? (review.state === "review" ? "learned" : "learning") : chosen ? "next" : "new");
 
 /** "now", "tomorrow" or "in 5 days" */
 export function whenDue(due: string, now: Date): string {
