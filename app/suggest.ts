@@ -5,7 +5,7 @@ import { describe, type Prompt, replyIn, sentencesPrompt, type Suggestion, trans
 import { AiProblem, aiSettings, askClaude } from "./ai.ts";
 import { recall, remember, sameQuestion } from "./answers.ts";
 import { feedbackBox } from "./feedback.ts";
-import { askGoogle, googleReady } from "./google.ts";
+import { askGoogle, findGoogle, googleReady } from "./google.ts";
 import { type Child, h } from "./parts.ts";
 import { prefs } from "./prefs.ts";
 
@@ -33,9 +33,6 @@ type Answered = { found: Suggestion[] | null; reply?: string };
 /** The latest request of each kind. An answer that arrives after a newer question is ignored. */
 const latest: Record<Kind, Request | null> = { google: null, ai: null, sentences: null };
 const about = (kind: Kind, what: string) => (latest[kind]?.about === what ? latest[kind] : null);
-
-/** Whether anything here can translate: the free translator this site offers, or your own AI. */
-export const canTranslate = () => googleReady() || Boolean(aiSettings());
 
 async function run(host: Host, kind: Kind, what: string, ask: () => Promise<Answered>, again = false): Promise<Suggestion[]> {
   if (kind !== "google" && !aiSettings()) {
@@ -79,6 +76,8 @@ const keepChinese = (host: Host, query: string, [best]: Suggestion[]) => { if (b
 
 /** What Enter and the Translate button do: Google if this site has it, since it is free and quick. Otherwise AI. */
 export async function translate(host: Host, query: string): Promise<void> {
+  // Never turns to AI, which costs money, without making sure the free way is really missing.
+  if (!googleReady()) await findGoogle();
   if (!googleReady()) return goDeeper(host, query);
   keepChinese(host, query, await run(host, "google", query, async () => {
     const translated = await askGoogle(query, isChinese(query) ? "en" : "zh-TW");
@@ -133,7 +132,8 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
   const deeper = () => void goDeeper(host, query);
   const parts: Child[] = [];
   if (google) parts.push(...outcome(host, google, "How to say it", { again: () => void translate(host, query) }));
-  else if (googleReady()) parts.push(h("button", { type: "button", class: inDictionary ? "link" : "action", click: () => void translate(host, query) }, inDictionary ? "Translate with Google" : `Translate “${query}”`));
+  else if (!inDictionary && !(ai && !googleReady())) parts.push(h("button", { type: "button", class: "action", click: () => void translate(host, query) }, `Translate “${query}”`));
+  else if (inDictionary && googleReady()) parts.push(h("button", { type: "button", class: "link", click: () => void translate(host, query) }, "Translate with Google"));
   if (ai) {
     parts.push(h("div", { class: "deeper" }, ...outcome(host, ai, "In depth, from AI", {
       again: deeper, fresh: () => void goDeeper(host, query, { again: true }), feedback: (said) => void goDeeper(host, query, { feedback: said }),
@@ -141,7 +141,7 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
   } else if (inDictionary || google?.state === "done" || google?.state === "failed") {
     parts.push(h("div", { class: "deeper" }, h("button", { type: "button", class: "action quiet-action", click: deeper }, "Go deeper with AI"),
       h("small", {}, aiSettings() ? "Natural ways to say it, when to use each, and the grammar. Uses a little of your credit." : "Natural ways to say it, when to use each, and the grammar. Needs your own AI key.")));
-  } else if (!googleReady()) parts.push(h("button", { type: "button", class: "action", click: deeper }, `Translate “${query}”`));
+  }
   return h("section", { class: "suggested" }, ...parts);
 }
 

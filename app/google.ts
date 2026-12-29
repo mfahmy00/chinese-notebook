@@ -2,17 +2,25 @@
 import { AiProblem } from "./ai.ts";
 
 const ADDRESS = "api/translate";
-let available = false;
+const KNOWN = "chinese-notebook-google";
+let available = localStorage.getItem(KNOWN) === "yes";
 
-/** Asks once whether this site offers it. A copy of the app hosted without it simply doesn't. */
+/**
+ * Asks whether this site offers it, and tells whether that has changed. The last answer is kept, so the app knows at once when it
+ * opens, and a check that fails changes nothing: a phone just waking up often has no connection for a moment.
+ */
 export async function findGoogle(): Promise<boolean> {
+  const before = available;
   try {
     const response = await fetch(ADDRESS);
-    available = response.ok && (await response.json()).google === true;
-  } catch {
-    available = false;
+    const answer = await response.json();
+    if (response.ok && typeof answer.google === "boolean") available = answer.google;
+  } catch (error) {
+    // A page instead of an answer means this copy of the app is hosted without it.
+    if (error instanceof SyntaxError) available = false;
   }
-  return available;
+  localStorage.setItem(KNOWN, available ? "yes" : "no");
+  return available !== before;
 }
 export const googleReady = () => available;
 

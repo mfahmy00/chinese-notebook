@@ -15,7 +15,7 @@ import { adoptPictures, forgetLibraryPhotos, forgetPictures, loadPictures, ownPi
 import { forgetPrefs, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
-import { canTranslate, exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
+import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
 import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
@@ -165,8 +165,8 @@ function keepSuggestion(suggestion: Suggestion, query: string): void {
 function enter(): void {
   const { query, result } = answer!;
   entered = "";
-  if (!result.cards.length) {
-    if (canTranslate()) void translate(host, query);
+  if (!result.cards.length || !result.exact) {
+    void translate(host, query);
   } else if (result.kind === "characters") {
     const [first, ...others] = result.cards;
     pick(first, query, !others.length);
@@ -222,9 +222,12 @@ function resultsView(): Child[] {
       pieces.length ? h("p", {}, "Or look up its parts:") : h("p", { class: "quiet" }, "This isn't in the dictionary."),
       pieces.length > 0 && h("div", { class: "chips" }, ...pieces.map(tryButton))];
   }
+  const cards = h("ul", { class: "results" }, ...result.cards.map(resultRow(query)));
+  // The dictionary only mentions this phrase, so a translation answers it better than the words that happen to contain it.
+  if (!result.exact) return [translation(host, query, false), h("h2", {}, "Related words in the dictionary"), cards];
   return [
     h("h1", { class: "small" }, "Which one did you mean?"),
-    h("ul", { class: "results" }, ...result.cards.map(resultRow(query))),
+    cards,
     ...(result.alsoAsPinyin.length
       ? [h("h2", {}, `If “${query}” was pinyin`), h("ul", { class: "results" }, ...result.alsoAsPinyin.map(resultRow(query)))]
       : []),
@@ -541,6 +544,14 @@ void picturesReady.then(() => startAccounts({
     if (onNotebookPage() || (!location.hash && !input.value.trim())) showMain();
   },
 }));
-void findGoogle().then((found) => { if (found) showSaved(); });
+/** Checked again whenever the app is returned to, since it can stay open for days. */
+const checkGoogle = () => void findGoogle().then((changed) => {
+  if (!changed) return;
+  showSaved();
+  if (!location.hash) showMain();
+});
+checkGoogle();
+addEventListener("online", checkGoogle);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkGoogle(); });
 sort();
 if (damaged) notify("Your saved words couldn't be read. The original was kept in this browser, and you can restore a backup below.");

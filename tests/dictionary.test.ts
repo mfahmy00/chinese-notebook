@@ -93,3 +93,9 @@ test("the shrunken dictionary the app downloads gives the same cards", () => {
   assert.deepEqual(small.lookup("bank").cards[0], dictionary.lookup("bank").cards[0]);
   assert.equal(small.lookup("eat").cards[0].simplified, "吃");
 });
+
+test("tells a phrase it knows from one it only mentions", () => {
+  for (const q of ["good morning", "train station", "ice cream", "nice to meet you", "thank you", "to buy", "bank", "銀行", "yin2 hang2"]) assert.equal(dictionary.lookup(q).exact, true, q);
+  for (const q of ["how are you", "be careful with"]) assert.equal(dictionary.lookup(q).cards.length === 0 || !dictionary.lookup(q).exact, true, q);
+  assert.equal(dictionary.lookup("how are you").exact, false);
+});

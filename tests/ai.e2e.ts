@@ -476,6 +476,57 @@ test("Google answers first, and AI only when asked to go deeper", async () => {
   assert.deepEqual([asked.length, sent.length], [1, 1]);
 });
 
+test("Google is found even if the first check failed or it was turned on later, and AI is never used in its place", async () => {
+  let there = false;
+  const asked: unknown[] = [];
+  await app.page.route("**/api/translate", (route) => {
+    if (!there) return route.abort();
+    if (route.request().method() === "GET") return route.fulfill({ json: { google: true } });
+    asked.push(route.request().postDataJSON());
+    return route.fulfill({ json: { text: "你叫什麼名字" } });
+  });
+  const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("What is your name");
+  await button("Translate “What is your name”").waitFor();
+  assert.equal(await button("Go deeper with AI").count(), 0);
+  there = true;
+  await button("Translate “What is your name”").click();
+  await app.page.locator(".result.phrase", { hasText: "你叫什麼名字" }).waitFor();
+  assert.deepEqual([asked.length, sent.length], [1, 0]);
+
+  // Known from now on, even when the next check fails.
+  there = false;
+  await app.page.reload();
+  await search("bank");
+  await button("Translate with Google").waitFor();
+});
+
+test("Enter pressed straight after typing still goes to Google", async () => {
+  const asked = await fakeGoogle(() => ({ json: { text: "你叫什麼名字" } }));
+  const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));
+  await turnOn();
+  await begin();
+  await search("What is your name");
+  await app.page.getByRole("searchbox").press("Enter");
+  await app.page.locator(".result.phrase", { hasText: "你叫什麼名字" }).waitFor();
+  await button("Go deeper with AI").waitFor();
+  assert.deepEqual([asked.length, sent.length], [1, 0]);
+});
+
+test("a phrase the dictionary only mentions is translated, with the related words below", async () => {
+  const asked = await fakeGoogle(() => ({ json: { text: "你好嗎" } }));
+  await begin();
+  await search("how are you");
+  await button("Translate “how are you”").waitFor();
+  await app.page.getByRole("searchbox").press("Enter");
+  await app.page.locator(".result.phrase", { hasText: "你好嗎" }).waitFor();
+  assert.equal(asked.length, 1);
+  const order = await app.page.locator("#main").innerText();
+  assert.ok(order.indexOf("你好嗎") < order.indexOf("Related words in the dictionary"));
+});
+
 test("a word in the dictionary shows the dictionary first, with both others offered after", async () => {
   const asked = await fakeGoogle(() => ({ json: { text: "銀行" } }));
   const sent = await fakeAi(app.page, () => ({ reply: GO_HOME }));

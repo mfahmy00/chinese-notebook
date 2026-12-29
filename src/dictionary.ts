@@ -33,6 +33,8 @@ export type InputKind = "characters" | "bopomofo" | "pinyin" | "english";
 export type LookupResult = {
   kind: InputKind;
   cards: Card[];
+  /** False for an English phrase the dictionary only mentions: "how are you" is part of "How are you getting by?", but no word means it. */
+  exact: boolean;
   /** "women" is an English word and also the pinyin of 我們: the second reading goes here. */
   alsoAsPinyin: Card[];
 };
@@ -118,15 +120,15 @@ export class Dictionary {
   lookup(text: string, limit = 8): LookupResult {
     const query = text.trim();
     const kind = detectInput(query);
-    if (!query) return { kind, cards: [], alsoAsPinyin: [] };
+    if (!query) return { kind, cards: [], alsoAsPinyin: [], exact: true };
     const cards = (list: RawEntry[]) => list.slice(0, limit).map((e) => this.#card(e));
-    if (kind === "characters") return { kind, cards: cards(this.#common(this.#byCharacters.get(query) ?? [])), alsoAsPinyin: [] };
-    if (kind === "bopomofo") return { kind, cards: cards(this.#searchBopomofo(query)), alsoAsPinyin: [] };
+    if (kind === "characters") return { kind, cards: cards(this.#common(this.#byCharacters.get(query) ?? [])), alsoAsPinyin: [], exact: true };
+    if (kind === "bopomofo") return { kind, cards: cards(this.#searchBopomofo(query)), alsoAsPinyin: [], exact: true };
     const asPinyin = this.#searchPinyin(query);
-    if (kind === "pinyin") return { kind, cards: cards(asPinyin), alsoAsPinyin: [] };
+    if (kind === "pinyin") return { kind, cards: cards(asPinyin), alsoAsPinyin: [], exact: true };
     const asEnglish = this.#searchEnglish(query);
-    if (!asEnglish.length && asPinyin.length) return { kind: "pinyin", cards: cards(asPinyin), alsoAsPinyin: [] };
-    return { kind, cards: cards(asEnglish), alsoAsPinyin: cards(asPinyin) };
+    if (!asEnglish.length && asPinyin.length) return { kind: "pinyin", cards: cards(asPinyin), alsoAsPinyin: [], exact: true };
+    return { kind, cards: cards(asEnglish), alsoAsPinyin: cards(asPinyin), exact: !plain(query).includes(" ") || this.#means(plain(query)) };
   }
 
   /** Every reading of an exact word, in either script. */

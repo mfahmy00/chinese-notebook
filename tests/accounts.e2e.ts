@@ -148,7 +148,8 @@ test("each person sees only their own words, and signing out clears the device",
   await shared.getByRole("button", { name: "Sign out" }).click();
   await shared.getByRole("heading", { name: "Sign in" }).waitFor();
   assert.deepEqual(await words(shared), []);
-  assert.deepEqual(await shared.evaluate(() => Object.keys(localStorage).filter((k) => k !== "chinese-notebook")), []);
+  // The empty notebook, and whether this site offers Google, which says nothing about the person.
+  assert.deepEqual(await shared.evaluate(() => Object.keys(localStorage).sort()), ["chinese-notebook", "chinese-notebook-google"]);
   await create(shared, "bo.chen");
   assert.deepEqual(await words(shared), []);
   await look(shared, "water", "水");
