@@ -115,6 +115,17 @@ test("an empty notebook says how to begin", async () => {
   await app.page.getByText("Your notebook is empty.").waitFor();
 });
 
+test("words saved with wrong uses before are corrected when the app opens", async () => {
+  const love = loadDictionary().readings("愛")[0];
+  const notebook = new Notebook();
+  notebook.record("love", { ...love, partsOfSpeech: ["verb", "adjective"] });
+  await app.page.evaluate((saved) => localStorage.setItem("chinese-notebook", saved), notebook.save());
+  await app.page.goto(`${app.url}#notebook`);
+  await app.page.reload();
+  await category("adjective").waitFor({ state: "detached" });
+  await category("verb").waitFor();
+});
+
 test("a second search is added to the word's history; going back is not", async () => {
   await saveWord("bank", "銀行");
   await app.page.getByText("← Back to results").click();

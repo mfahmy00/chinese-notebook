@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { loadDictionary } from "../src/load.ts";
+import type { PartOfSpeech } from "../src/dictionary.ts";
 import { Notebook, type Topic } from "../src/notebook.ts";
 import { speechFor } from "../src/pronounce.ts";
 
@@ -140,7 +141,7 @@ const sorting = (word: string, topic: Topic) => ({ id: card(word).id, topics: [t
 test("AI sorts what nobody has sorted, and the dictionary's linguistic use wins", () => {
   const notebook = new Notebook();
   notebook.record("bank", card("銀行"));
-  notebook.record("hello", card("你好"));
+  notebook.record("hello", { ...card("你好"), partsOfSpeech: [] });
   assert.equal(notebook.toSort().length, 2);
   notebook.applySorting([sorting("銀行", "work & money"), sorting("你好", "everyday basics")]);
   const [bank, hello] = ["銀行", "你好"].map((w) => notebook.get(card(w).id)!);
@@ -299,4 +300,17 @@ test("a lesson rewritten after feedback replaces the old one on every device", (
   const laptop = Notebook.load(phone.save());
   laptop.saveLesson(lesson("better"), day(2));
   assert.deepEqual(agree(phone, laptop).lesson("了")!.explanation, ["better"]);
+});
+
+test("saved words follow a better dictionary, but uses you chose stay", () => {
+  const notebook = new Notebook();
+  const old = (word: string, uses: PartOfSpeech[]) => ({ ...card(word), partsOfSpeech: uses });
+  notebook.record("love", old("愛", ["verb", "adjective"]));
+  notebook.record("bank", old("銀行", ["noun", "adverb"]));
+  notebook.record("hello", old("吃", []));
+  notebook.categorize(card("銀行").id, { partsOfSpeech: ["verb"] });
+  notebook.applySorting([{ ...sorting("吃", "food & drink"), partsOfSpeech: ["noun"] }]);
+  assert.equal(notebook.refresh(["愛", "銀行", "吃"].map(card)), true);
+  assert.deepEqual(["愛", "銀行", "吃"].map((w) => notebook.get(card(w).id)!.partsOfSpeech), [["verb"], ["verb"], ["verb"]]);
+  assert.equal(notebook.refresh(["愛", "銀行", "吃"].map(card)), false);
 });

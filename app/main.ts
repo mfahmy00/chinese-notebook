@@ -64,7 +64,10 @@ function startWorker(): Worker {
     } else {
       dictionaryState = message.type;
       // By now the dictionary is in the browser's own cache, so storing it doesn't download it twice.
-      if (message.type === "ready") keepOffline();
+      if (message.type === "ready") {
+        keepOffline();
+        void refreshWords();
+      }
     }
     // A word or quiz on screen is left alone: redrawing it would wipe a half-typed answer.
     if (!location.hash) showMain();
@@ -114,6 +117,19 @@ async function clearDevice(): Promise<void> {
   await forgetAnswers();
   await forgetPictures().catch(() => {});
   showSaved();
+}
+
+/** Words saved under an older dictionary get what the current one knows, such as better linguistic uses. */
+const refreshed = new Set<string>();
+async function refreshWords(): Promise<void> {
+  const ids = notebook.words().filter((w) => !w.parts && !refreshed.has(w.card.id)).map((w) => w.card.id);
+  if (!ids.length || dictionaryState !== "ready") return;
+  const cards = await work("cards", { ids });
+  if (!cards) return;
+  ids.forEach((id) => refreshed.add(id));
+  if (!notebook.refresh(cards)) return;
+  save();
+  if (onNotebookPage()) showMain();
 }
 
 const sort = () => void sortInBackground({
@@ -539,6 +555,7 @@ void picturesReady.then(() => startAccounts({
   notebook: () => notebook,
   received: () => {
     saveNotebook(notebook);
+    void refreshWords();
     showSaved();
     // The home page and notebook show the new words at once. Anything being read or typed is left alone.
     if (onNotebookPage() || (!location.hash && !input.value.trim())) showMain();

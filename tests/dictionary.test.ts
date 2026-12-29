@@ -70,9 +70,20 @@ test("empty and unknown searches return nothing instead of failing", () => {
   for (const query of ["", "   ", "xyzzyq", "?!", "I want to go home"]) assert.deepEqual(found(query), [], query);
 });
 
-test("common words missing from the vocabulary list's categories still get a linguistic use", () => {
-  assert.deepEqual(dictionary.readings("喝")[0].partsOfSpeech, ["verb"]);
-  assert.deepEqual(dictionary.readings("夏").find((c) => c.pinyin === "xià")!.partsOfSpeech, ["noun"]);
+const uses = (word: string, pinyin?: string) => dictionary.readings(word).find((c) => !pinyin || c.pinyin === pinyin)!.partsOfSpeech.join(", ");
+
+test("common words have their official uses, for each reading separately", () => {
+  const cases: [string, string, string?][] = [
+    ["愛", "verb"], ["八", "number"], ["朋友", "noun"], ["貴", "adjective"], ["快樂", "adjective"], ["喜歡", "verb"], ["喝", "verb"], ["夏", "noun", "xià"],
+    ["慢慢", "adverb"], ["個", "measure word", "gè"], ["什麼", "pronoun"], ["嗎", "particle", "ma"], ["長", "adjective", "cháng"], ["長", "verb", "zhǎng"], ["工作", "verb, noun"],
+  ];
+  for (const [word, expected, pinyin] of cases) assert.equal(uses(word, pinyin), expected, word);
+  assert.match(uses("北京"), /proper noun/);
+});
+
+test("other words are sorted by their definition", () => {
+  const cases = { 冰淇淋: "noun", 一石二鳥: "idiom", 早安: "phrase", 下載: "verb", 披薩: "noun", 毛茸茸: "adjective", 刷卡: "verb", 珍珠奶茶: "noun" };
+  for (const [word, expected] of Object.entries(cases)) assert.equal(uses(word), expected, word);
 });
 
 test("a sentence is split into the longest pieces the dictionary knows", () => {
@@ -88,8 +99,8 @@ test("a card lists the other ways its characters are read", () => {
 });
 
 test("the shrunken dictionary the app downloads gives the same cards", () => {
-  const line = "銀行\t银行\tyin2 hang2\tbank/CL:家[jia1],個|个[ge4]";
-  const small = Dictionary.fromFiles(`${line}\n吃\t\tchi1\tto eat`, { 银行: { frequency: 769, pos: ["n"], level: 2 } });
+  const line = "銀行\t银行\tyin2 hang2\tbank/CL:家[jia1],個|个[ge4]\tn";
+  const small = Dictionary.fromFiles(`${line}\n吃\t\tchi1\tto eat`, { 银行: { frequency: 769, level: 2 } });
   assert.deepEqual(small.lookup("bank").cards[0], dictionary.lookup("bank").cards[0]);
   assert.equal(small.lookup("eat").cards[0].simplified, "吃");
 });

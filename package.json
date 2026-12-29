@@ -24,6 +24,7 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "playwright": "^1.63.0",
+    "pos": "^0.4.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.6",
     "wrangler": "^4.177.0"

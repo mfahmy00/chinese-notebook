@@ -175,6 +175,24 @@ export class Notebook {
     }
   }
 
+  /**
+   * Brings saved words up to date with a better dictionary. Uses you chose yourself stay: they are known by differing from what the
+   * dictionary said when the word was saved. Tells whether anything changed.
+   */
+  refresh(cards: Card[]): boolean {
+    let changed = false;
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+    for (const card of cards) {
+      const word = this.#words.get(card.id);
+      if (!word || word.parts || JSON.stringify(word.card) === JSON.stringify(card)) continue;
+      const untouched = same(word.partsOfSpeech, word.card.partsOfSpeech) || (!word.card.partsOfSpeech.length && !word.changed);
+      if (untouched && card.partsOfSpeech.length) word.partsOfSpeech = [...card.partsOfSpeech];
+      word.card = card;
+      changed = true;
+    }
+    return changed;
+  }
+
   /** Every grammar point in the saved phrases, with the phrases that use it. */
   grammar(): Map<string, SavedWord[]> {
     const points = new Map<string, SavedWord[]>();

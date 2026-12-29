@@ -12,7 +12,7 @@ export type Card = Reading & {
   /** Other ways the same characters are read: 行 xíng is also háng. */
   otherReadings: string[];
   measureWords: string[];
-  /** Empty when neither the vocabulary list nor the definition tells us; the AI fills those in. */
+  /** The most usual first. Empty when its definition doesn't tell; the AI fills those in. */
   partsOfSpeech: PartOfSpeech[];
   /** HSK 3.0 level, 7 meaning 7–9. */
   level?: number;
@@ -26,8 +26,8 @@ export const PARTS_OF_SPEECH = [
 ] as const;
 export type PartOfSpeech = (typeof PARTS_OF_SPEECH)[number];
 
-export type RawEntry = { traditional: string; simplified: string; pinyin: string; english: string[] };
-export type WordStats = Record<string, { frequency: number; pos: string[]; level?: number }>;
+export type RawEntry = { traditional: string; simplified: string; pinyin: string; english: string[]; uses?: string };
+export type WordStats = Record<string, { frequency: number; level?: number }>;
 
 export type InputKind = "characters" | "bopomofo" | "pinyin" | "english";
 export type LookupResult = {
@@ -39,11 +39,10 @@ export type LookupResult = {
   alsoAsPinyin: Card[];
 };
 
-const HSK_POS: Record<string, PartOfSpeech> = {
-  n: "noun", s: "noun", t: "noun", tg: "noun", f: "noun", v: "verb", a: "adjective", b: "adjective", z: "adjective",
-  d: "adverb", r: "pronoun", m: "number", mq: "number", q: "measure word", qv: "measure word", qt: "measure word",
-  p: "preposition", c: "conjunction", cc: "conjunction", u: "particle", y: "particle",
-  e: "interjection", o: "interjection", l: "phrase",
+/** How uses are written in the dictionary file: "nv" is noun and verb. They are worked out when the app is built (src/uses.ts). */
+export const USE_CODES: Record<string, PartOfSpeech> = {
+  n: "noun", v: "verb", a: "adjective", d: "adverb", r: "pronoun", m: "number", q: "measure word", p: "preposition",
+  c: "conjunction", u: "particle", e: "interjection", h: "phrase", i: "idiom", z: "proper noun",
 };
 
 export function detectInput(text: string): InputKind {
@@ -51,17 +50,6 @@ export function detectInput(text: string): InputKind {
   if (/\p{Script=Bopomofo}/u.test(text)) return "bopomofo";
   if (/[a-zü:][1-5](\s|[a-z]|$)/i.test(text) || /[āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ]/i.test(text)) return "pinyin";
   return "english";
-}
-
-function partsOfSpeech(raw: RawEntry, stats: WordStats[string] | undefined): PartOfSpeech[] {
-  const text = raw.english.join("; ");
-  if (/\(idiom\)/.test(text)) return ["idiom"];
-  if (/^[A-Z]/.test(raw.pinyin)) return ["proper noun"];
-  const listed = [...new Set((stats?.pos ?? []).flatMap((p) => HSK_POS[p] ?? []))];
-  if (listed.length) return listed;
-  if (/^(\([^)]*\) )?to /.test(raw.english[0] ?? "")) return ["verb"];
-  if (raw.english.every((e) => /^classifier for/.test(e))) return ["measure word"];
-  return [];
 }
 
 const reading = (numbered: string): Reading => ({ pinyin: toToneMarks(numbered), bopomofo: toBopomofo(numbered) });
@@ -91,8 +79,8 @@ export class Dictionary {
   /** Reads the two files made by scripts/build-dictionary.ts. */
   static fromFiles(tsv: string, stats: WordStats): Dictionary {
     const entries = tsv.split("\n").map((line) => {
-      const [traditional, simplified, pinyin, english] = line.split("\t");
-      return { traditional, simplified: simplified || traditional, pinyin, english: english.split("/") };
+      const [traditional, simplified, pinyin, english, uses] = line.split("\t");
+      return { traditional, simplified: simplified || traditional, pinyin, english: english.split("/"), uses };
     });
     return new Dictionary(entries, stats);
   }
@@ -217,7 +205,7 @@ export class Dictionary {
       ...(taiwan ? { taiwan: reading(taiwan) } : {}),
       otherReadings: this.#otherReadings(e),
       measureWords: [...new Set(measures.map((m) => m.split(/[|[]/)[0]))],
-      partsOfSpeech: partsOfSpeech({ ...e, english }, stats),
+      partsOfSpeech: [...(e.uses ?? "")].flatMap((code) => USE_CODES[code] ?? []),
       ...(stats?.level ? { level: stats.level } : {}),
       ...(stats ? { frequency: stats.frequency } : {}),
     };

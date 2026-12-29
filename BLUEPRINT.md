@@ -12,7 +12,7 @@ A translator forgets each search. This app keeps every one, sorts it, and uses i
 | Bopomofo | ㄧㄣˊ ㄏㄤˊ | Computed from the pinyin |
 | Taiwan pronunciation, if different | 垃圾: lā jī / lè sè | Dictionary |
 | Measure words | 家, 個 | Dictionary |
-| Linguistic use | noun | Vocabulary list (HSK) first, then AI |
+| Linguistic use | noun | China's official word list, then the definition, then AI |
 | Topic | work & money | AI, and you can change it |
 | Audio | (played aloud) | Your device's Chinese voice |
 | Search history | "bank", 3 Jan; "yinhang", 9 Jan | You |
@@ -129,7 +129,7 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 
 - The prompts have not been run against the live AI yet. The tests use sample replies, good and bad, so they prove the checks work, not that the AI's Chinese is good.
 - The first photo found isn't always the best one, especially for feelings and ideas.
-- Linguistic use comes from the vocabulary list, which is generous: 光 is listed as noun, adverb, verb and adjective. It also doesn't separate readings, so 行 xíng and 行 háng show the same list.
+- Words outside the official list (most of the dictionary) are sorted by their English definition. On words with known answers it got the main use right 86% of the time.
 - Some English words rank imperfectly: "phone" puts 致電 (to phone) and 手機 above 電話.
 - Common phrases can miss the common word: "go home" doesn't find 回家, because the dictionary defines it as "to return home". Asking the AI fixes this.
 - Without an account, words are saved in one browser on one device, and only a backup file moves them. Safari can clear a site's saved data after a week without a visit.
@@ -152,4 +152,6 @@ The topics: everyday basics, food & drink, home, family & people, body & health,
 - [Wikimedia Commons](https://commons.wikimedia.org), photos under each photographer's licence, credited beside each picture.
 - [pinyin-pro](https://github.com/zh-lx/pinyin-pro), MIT, for the pinyin of free translations.
 - [CC-CEDICT](https://www.mdbg.net/chinese/dictionary?page=cc-cedict), CC BY-SA 4.0, through the `cedict-json` package. Credit is required if the app is shared.
+- [hsk30](https://github.com/ivankra/hsk30), MIT (`data/uses-LICENSE.txt`), for the official linguistic uses.
+- [pos](https://github.com/dariusk/pos-js), used while building, for how English words are used.
 - [complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary), MIT (`data/hsk-LICENSE.txt`).
