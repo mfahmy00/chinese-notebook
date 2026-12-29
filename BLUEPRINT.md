@@ -100,6 +100,17 @@ Each deck has a page with a way to study and its whole list to look through (`ap
 - Each round of a level has the words picked by hand, those due for review, then new ones. They return on the same schedule as reviews of your own words (below).
 - **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
 
+## Characters
+
+Tapping a character on any word card opens its page: its readings, how it is written, what it is made of, words with it, and other characters that share a part. The third side of Flashcards lists the most useful parts, first those that hint at a meaning, then those that give a sound.
+
+- **Writing** (`app/strokes.ts`): the character is played stroke by stroke, shown as a row of small squares as in a school book, and can be traced with a finger or written from memory. This uses [Hanzi Writer](https://github.com/chanind/hanzi-writer) (MIT license).
+- **Strokes** come from two free collections: [AnimCJK](https://github.com/parsimonhi/animCJK) in Taiwan's order for 1,804 of the 3,542 characters in the levels, including all of levels 1 and 2, and [Make Me a Hanzi](https://github.com/skishore/makemeahanzi) for all but 10 of the others. Where both have a character, 83% are written alike, and the rest differ in a stroke or two. The page says which one it shows.
+- **Each character's strokes are a small file of their own**, fetched when it is first opened and then kept on the device. Everything else about characters is stored with the app and works offline.
+- **Parts** (`src/characters.ts`): the part for the meaning is blue, the one for the sound red. How close the sound still is gets worked out from the readings, not taken from the collection, which has mistakes: it says 辶 gives 這 its sound. Such claims are left out.
+- "How to remember it" is a memory aid. It isn't always the true history of a character.
+- `scripts/make-characters.ts` makes `data/characters.tsv` and `data/strokes.txt.gz` from the two collections. The build unpacks the strokes.
+
 ## The notebook page
 
 Every saved word in one place. Choose a topic, a linguistic use, or both: "food & drink" + "verb" gives 吃 and 喝. Each category shows how many words it holds, and "not sorted yet" gathers the ones still to organise. Sort by recent, most looked up or pinyin, and quiz yourself on exactly the words showing.
@@ -176,6 +187,7 @@ Built. `npm test` checks the functions. `npm run test:screen` uses the finished 
 | `decks`, `wordOfTheDay` | List each level's words, and choose one for the day | `src/dictionary.ts` | No word comes twice |
 | `pickCards`, `lineUp` | Choose flashcards and their order | `src/review.ts` | Due cards come before new ones; words being learned return when their minutes are up |
 | `pickForQuiz`, `questionFor` | Choose the words and the kind of question | `src/review.ts` | Due and most looked-up words come first |
+| `Characters`, `soundLink` | What characters are made of, and how close a part's sound is | `src/characters.ts` | Known characters come apart rightly; strokes fit their description; known mistakes are left out |
 | `checkAnswer` | Marks a typed answer | `src/review.ts` | Every way of typing is accepted; tones, ü and Taiwan readings are handled |
 | `speechFor`, `pickVoices` | Prepare audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings; never a Cantonese voice |
 

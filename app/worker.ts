@@ -1,4 +1,5 @@
 // The dictionary lives here, off the main thread, so typing never stutters while it loads or searches.
+import { type Building, type CharacterInfo, Characters } from "../src/characters.ts";
 import { type Card, Dictionary, type LookupResult } from "../src/dictionary.ts";
 import type { Lesson, Part, Topic } from "../src/notebook.ts";
 import { type Row, rowOf } from "../src/rows.ts";
@@ -18,6 +19,9 @@ export type Jobs = {
   plain: { input: { chinese: string; english: string }; result: Suggestion[] | null };
   cards: { input: { ids: string[] }; result: Card[] | null };
   examples: { input: { id: string }; result: Example[] | null };
+  /** `found` is null for something the app knows nothing about. */
+  character: { input: { char: string }; result: { found: CharacterInfo | null } | null };
+  building: { input: Record<string, never>; result: { meaning: Building[]; sound: Building[] } | null };
   rows: { input: { level: number }; result: Row[] | null };
   decks: { input: Record<string, never>; result: string[][] | null };
   daily: { input: { day: number; level: number }; result: Card | null };
@@ -64,6 +68,18 @@ function loadExamples() {
   }));
 }
 
+let characters: Promise<Characters> | null = null;
+/** What characters are made of, read when it is first asked about. */
+function loadCharacters(dictionary: Dictionary) {
+  return (characters ??= fetch(new URL("characters.tsv", folder)).then(async (response) => {
+    if (!response.ok) throw new Error(`characters.tsv: ${response.status}`);
+    return new Characters(await response.text(), dictionary);
+  }).catch((error) => {
+    characters = null;
+    throw error;
+  }));
+}
+
 /** Chinese without pinyin, made into a phrase with it. */
 async function sound(dictionary: Dictionary, chinese: string, english: string, known?: Card): Promise<Suggestion | null> {
   const { pinyin } = await import("pinyin-pro");
@@ -90,6 +106,8 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
       });
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
+    case "character": return { found: (await loadCharacters(dictionary)).about(input.char) };
+    case "building": return (await loadCharacters(dictionary)).building();
     case "rows": return dictionary.decks()[input.level - 1].map((id) => rowOf(dictionary.byId(id)!));
     case "decks": return dictionary.decks();
     case "daily": return dictionary.wordOfTheDay(input.day, input.level) ?? null;

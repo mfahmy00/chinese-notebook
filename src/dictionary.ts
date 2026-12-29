@@ -133,6 +133,11 @@ export class Dictionary {
     return this.#common(this.#byCharacters.get(word) ?? []).map((e) => this.#card(e));
   }
 
+  /** Every character that words are written with, in traditional form. */
+  characters(): string[] {
+    return [...new Set(this.#entries.flatMap((e) => [...e.traditional].filter((c) => /\p{Script=Han}/u.test(c))))];
+  }
+
   /** The word with exactly this id. */
   byId(id: string): Card | undefined {
     return this.readings(id.split("|")[0]).find((c) => c.id === id);

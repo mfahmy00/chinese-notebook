@@ -37,6 +37,8 @@ export const playButtons = (card: Card) =>
   h("div", { class: "play" }, ...(["taiwan", "mainland"] as const).map((accent) =>
     h("button", { type: "button", class: "action", click: () => speak(card, accent, notify) }, accent === "taiwan" ? "▶ Taiwan" : "▶ Mainland")));
 
+export const charLink = (char: string) => `#char=${encodeURIComponent(char)}`;
+
 /**
  * Each character in a practice-book square, with bopomofo down its right side and pinyin below.
  * A quiz hides the sound, or everything. Hidden parts are left out of the page, but keep their space. Someone who reads only one of
@@ -61,7 +63,9 @@ export function characters(card: Card, show: "all" | "characters" | "nothing" = 
     i++;
     const [, dot, symbols, tone] = sound.match(/^(˙?)(.*?)([ˊˇˋ]?)$/)!;
     return h("div", { class: "square" },
-      h("span", { class: "han box", lang: "zh-Hant" }, show !== "nothing" && char),
+      // Once the answer shows, a character leads to its own page.
+      show === "all" ? h("a", { class: "han box", lang: "zh-Hant", href: charLink(char), title: `How ${char} is written and built` }, char)
+        : h("span", { class: "han box", lang: "zh-Hant" }, show !== "nothing" && char),
       spelling !== "pinyin" && (show === "all"
         ? h("span", { class: "han bopomofo", role: "img", "aria-label": sound },
             dot && h("i", { class: "dot" }, dot), ...[...symbols].map((s) => h("i", {}, s)), tone && h("i", { class: "tone" }, tone))
@@ -82,6 +86,9 @@ export const gradeButtons = (card: Card, word: Reviewed, grade: (g: Grade) => vo
 };
 /** Said below a new word's question only. Choosing Hard for a forgotten word is the mistake that spoils the timing most. */
 export const gradeHint = (word: Reviewed) => !word.review && h("p", { class: "quiet hint" }, "Then say how it went. If you forgot, choose Again, even if it was close. Hard means you remembered.");
+
+/** Said once below a word, on pages for looking and not for answering. */
+export const characterHint = () => h("p", { class: "quiet hint" }, "Tap a character to see how it's written and what it's made of.");
 
 /** Shown in place of the word when only its sound is asked about. Someone who can't hear it can still go on. */
 export const listenTo = (play: () => void, showCharacters: () => void) =>

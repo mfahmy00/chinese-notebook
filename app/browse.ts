@@ -6,7 +6,7 @@ import { deckProgress, isDue, leftOver, pickForQuiz, stageOf, whenDue } from "..
 import { findRows, type Row, rowOf } from "../src/rows.ts";
 import { definition, keepButton, type StudyHost } from "./card.ts";
 import { examplesFor } from "./examples.ts";
-import { characters, type Child, h, playButtons } from "./parts.ts";
+import { characterHint, characters, type Child, h, playButtons } from "./parts.ts";
 import { prefs } from "./prefs.ts";
 import { dueWords, heldBack, startQuiz } from "./quiz.ts";
 import { speak } from "./voice.ts";
@@ -14,9 +14,10 @@ import { speak } from "./voice.ts";
 /** "1" to "7" for a level, or a part of the notebook. */
 type Deck = string;
 const DECK = /^#deck=([1-7]|saved|words|sentences)$/;
-const CARD = /^#see=([1-7]|saved|words|sentences)\/(.+)$/;
+/** After ~ comes the character whose page the card was opened from, which is then the way back. */
+const CARD = /^#see=([1-7]|saved|words|sentences)\/([^~]+)(?:~(.+))?$/;
 export const deckLink = (deck: Deck) => `#deck=${deck}`;
-const cardLink = (deck: Deck, id: string) => `#see=${deck}/${encodeURIComponent(id)}`;
+const cardLink = (deck: Deck, id: string, from = "") => `#see=${deck}/${encodeURIComponent(id)}${from && `~${from}`}`;
 export const isBrowsing = (hash: string) => DECK.test(hash) || CARD.test(hash);
 const isLevel = (deck: Deck) => /^\d$/.test(deck);
 
@@ -213,8 +214,12 @@ function swipes(card: HTMLElement, go: (step: number) => boolean): void {
   card.addEventListener("touchcancel", () => { start = null; settle(); });
 }
 
-function cardView(host: StudyHost, deck: Deck, id: string): Child[] {
-  const back = h("a", { class: "back", href: deckLink(deck) }, `← ${nameOf(deck)}`);
+function cardView(host: StudyHost, deck: Deck, id: string, from = ""): Child[] {
+  const back = from ? h("a", { class: "back", href: `#char=${from}`, click: (event) => {
+    if (history.length < 2) return;
+    event.preventDefault();
+    history.back();
+  } }, `← ${decodeURIComponent(from)}`) : h("a", { class: "back", href: deckLink(deck) }, `← ${nameOf(deck)}`);
   const all = rowsOf(host, deck);
   opening = !all;
   if (!all) return [back, h("p", { class: "quiet" }, "Opening the dictionary…")];
@@ -250,7 +255,7 @@ function cardView(host: StudyHost, deck: Deck, id: string): Child[] {
     came = step;
     // Takes this card's place in the history, so going back leads to the list, not through every card. The event is sent by hand, at
     // once: the browser's own comes a moment later, and quick swipes would be lost.
-    history.replaceState(null, "", cardLink(deck, next.id));
+    history.replaceState(null, "", cardLink(deck, next.id, from));
     dispatchEvent(new HashChangeEvent("hashchange"));
     return true;
   };
@@ -265,7 +270,7 @@ function cardView(host: StudyHost, deck: Deck, id: string): Child[] {
     : h("button", { type: "button", class: stage === "next" ? "" : "main", "aria-pressed": String(stage === "next"), click: choose(stage !== "next") },
         stage === "next" ? "✓ Up next" : "Learn this word", stage === "next" && h("small", {}, "tap to undo"));
   const face = h("article", { class: `word-page flashcard see${came ? (came > 0 ? " from-right" : " from-left") : ""}` },
-    characters(card, "all", spelling), playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
+    characters(card, "all", spelling), characterHint(), playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
     examplesFor(host, card, h("p", { class: "quiet" }, "None for this one yet.")),
     h("div", { class: "grades steps-bar" }, step("Previous word", -1, "ArrowLeft"), middle, step("Next word", 1, "ArrowRight")));
   came = 0;
@@ -275,8 +280,8 @@ function cardView(host: StudyHost, deck: Deck, id: string): Child[] {
 
 /** `level` gives a level's way into studying, and what to say about it. */
 export function browseView(host: StudyHost, level: (n: number) => { study: Child[]; note: string }): Child[] {
-  const [, deck, id] = location.hash.match(CARD) ?? [];
-  if (id) return cardView(host, deck, decodeURIComponent(id));
+  const [, deck, id, from] = location.hash.match(CARD) ?? [];
+  if (id) return cardView(host, deck, decodeURIComponent(id), from);
   const [, open] = location.hash.match(DECK)!;
   const { study, note } = isLevel(open) ? level(Number(open)) : { study: studyMine(host, open), note: "" };
   return listView(host, open, study, note);

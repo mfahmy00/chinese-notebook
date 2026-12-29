@@ -19,7 +19,8 @@ const PUSH_KEY = createECDH("prime256v1").generateKeys("base64url");
 /** A plain web host serving a copy of the built app from a subfolder, which can be changed or shut down. */
 async function host() {
   const folder = mkdtempSync(join(tmpdir(), "notebook-"));
-  cpSync(dist, folder, { recursive: true });
+  // Without the thousands of stroke files, which these tests don't need.
+  cpSync(dist, folder, { recursive: true, filter: (path) => !path.includes("/strokes/") });
   const requests: string[] = [];
   /** What the app asked of the reminder service, which this stands in for. */
   const asked: { method: string; path: string; body: any }[] = [];

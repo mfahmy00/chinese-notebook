@@ -3,6 +3,8 @@ dist
 public/dictionary.txt
 public/hsk.json
 public/examples.tsv
+public/characters.tsv
+public/strokes
 *.zip
 .wrangler
 .dev.vars*

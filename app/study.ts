@@ -6,6 +6,7 @@ import { changed } from "./account.ts";
 import { aiSettings } from "./ai.ts";
 import { examplesFor } from "./examples.ts";
 import { browseView, deckLink, isBrowsing, MINE } from "./browse.ts";
+import { buildingView, characterView, isCharacter } from "./character-page.ts";
 import { definition, keepButton, type StudyHost } from "./card.ts";
 import { allowed, optionsLink, pastLimit } from "./options.ts";
 import { characters, type Child, gradeButtons, gradeHint, h, listenTo, notify, playButtons, undoButton } from "./parts.ts";
@@ -19,9 +20,9 @@ const CARDS = /^#cards=([1-7])$/;
 export const onTodayPage = () => location.hash === TODAY;
 const levelIn = (hash: string) => Number(hash.match(CARDS)?.[1] ?? 0);
 const openLevel = () => levelIn(location.hash);
-const TABS = /^#flashcards(?:=(notebook|levels))?$/;
+const TABS = /^#flashcards(?:=(notebook|levels|characters))?$/;
 /** The section's first page, a list or card in it, or a round of cards. */
-export const onCards = (hash: string) => TABS.test(hash) || levelIn(hash) > 0 || isBrowsing(hash);
+export const onCards = (hash: string) => TABS.test(hash) || levelIn(hash) > 0 || isBrowsing(hash) || isCharacter(hash);
 export const onCardsPage = () => onCards(location.hash);
 
 /** "Basic" and so on, as Taiwan's list groups its levels. */
@@ -84,9 +85,9 @@ export const todayView = (host: StudyHost, review: Child[]): Child[] =>
 
 const TAB = "chinese-notebook-tab";
 /** The side of the section to show: the one asked for, the one used last, or the notebook once there is something in it. */
-function openTab(host: StudyHost): "notebook" | "levels" {
+function openTab(host: StudyHost): "notebook" | "levels" | "characters" {
   const asked = location.hash.match(TABS)?.[1] ?? localStorage.getItem(TAB);
-  if (asked === "notebook" || asked === "levels") {
+  if (asked === "notebook" || asked === "levels" || asked === "characters") {
     localStorage.setItem(TAB, asked);
     return asked;
   }
@@ -110,9 +111,9 @@ function firstPage(host: StudyHost): Child[] {
   const limit = prefs().study.fresh;
   return [
     h("div", { class: "panel-top" }, h("h1", {}, "Flashcards"), optionsLink()),
-    h("div", { class: "tabs" }, link("notebook", "My notebook"), link("levels", "Levels")),
-    h("p", { class: "today-count" }, `Today: ${fresh}${limit === NO_LIMIT ? "" : ` of ${limit}`} new, ${reviews} reviewed`),
-    ...(tab === "levels" ? levels(host) : mine(host))];
+    h("div", { class: "tabs" }, link("notebook", "My notebook"), link("levels", "Levels"), link("characters", "Characters")),
+    ...(tab === "characters" ? buildingView(host) : [h("p", { class: "today-count" }, `Today: ${fresh}${limit === NO_LIMIT ? "" : ` of ${limit}`} new, ${reviews} reviewed`),
+    ...(tab === "levels" ? levels(host) : mine(host))])];
 }
 
 function mine(host: StudyHost): Child[] {
@@ -203,6 +204,7 @@ function finished(host: StudyHost, { level, total, forgotten }: Session, undo: C
 
 export function cardsView(host: StudyHost): Child[] {
   const level = openLevel();
+  if (isCharacter(location.hash)) return characterView(host);
   if (isBrowsing(location.hash)) return browseView(host, (n) => studyLevel(host, n));
   if (!level) return firstPage(host);
   if (session?.level !== level) {

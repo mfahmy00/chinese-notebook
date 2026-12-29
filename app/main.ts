@@ -9,7 +9,7 @@ import { account, accountsOffered, changed, startAccounts } from "./account.ts";
 import { accountView, onAccountPage } from "./account-page.ts";
 import { aiSettings, forgetAi } from "./ai.ts";
 import { forgetAnswers } from "./answers.ts";
-import { characters, type Child, h, levelBadge, notify, playButtons, wordLink } from "./parts.ts";
+import { characterHint, characters, type Child, h, levelBadge, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
 import { forgetPrefs, NO_LIMIT, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
@@ -20,11 +20,13 @@ import { onOptionsPage, optionsLink, optionsView } from "./options.ts";
 import { dueWords, heldBack, onQuizPage, quizHome, quizView, startQuiz } from "./quiz.ts";
 import { forgetPlaces, returnToRow } from "./browse.ts";
 import type { StudyHost } from "./card.ts";
+import { onCharacterPage } from "./character-page.ts";
 import { cardsView, onCards, onCardsPage, onTodayPage, stage, startOver, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { followUpdates, giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { findReminders, noteForReminder, remindersOff, stopReminders } from "./reminder.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
+import { forgetStrokes } from "./strokes.ts";
 import { findVoice, forgetSounds } from "./voice.ts";
 import type { Answer, FromWorker, Jobs, ToWorker } from "./worker.ts";
 
@@ -124,6 +126,7 @@ async function clearDevice(): Promise<void> {
   await forgetAnswers();
   forgetPlaces();
   await forgetSounds();
+  await forgetStrokes();
   await stopReminders();
   // Photos kept by earlier versions, which had pictures.
   indexedDB.deleteDatabase("chinese-notebook-pictures");
@@ -356,7 +359,7 @@ function wordView(word: SavedWord): Child[] {
   return [
     h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
     h("article", { class: "word-page" },
-      characters(card),
+      characters(card), characterHint(),
       playButtons(card),
       word.parts ? h("p", { class: "clue" }, card.english.join("; ")) : h("ol", { class: "meanings" }, ...card.english.map((e) => h("li", {}, e))),
       word.note && h("p", { class: "quiet" }, word.note),
@@ -437,7 +440,7 @@ function showSaved(): void {
   document.querySelector("#due")!.textContent = due ? String(due) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
-    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL). Example sentences: ", h("a", { href: "https://tatoeba.org" }, "Tatoeba"), " (", h("a", { href: "https://creativecommons.org/licenses/by/2.0/fr/" }, "CC BY 2.0"), "), some changed to Taiwan's characters.",
+    " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL). Characters: Make Me a Hanzi and AnimCJK (", h("a", { href: "characters-license.txt" }, "LGPL"), ", ", h("a", { href: "strokes/license.txt" }, "Arphic"), "). Example sentences: ", h("a", { href: "https://tatoeba.org" }, "Tatoeba"), " (", h("a", { href: "https://creativecommons.org/licenses/by/2.0/fr/" }, "CC BY 2.0"), "), some changed to Taiwan's characters.",
     h("br", {}), `This version: ${new Date(__BUILT__).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}`);
   const ai = h("a", { href: "#settings" }, aiSettings() ? "AI settings" : googleReady() ? "Add AI for in-depth answers and sorting" : "Turn on AI translation and sorting");
   if (!words.length) {
@@ -537,7 +540,7 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId() && !onOptionsPage()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
+  if (!openWordId() && !onOptionsPage() && !onCharacterPage()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
   showMain();
   if (!returnToRow()) scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
