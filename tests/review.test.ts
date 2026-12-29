@@ -115,7 +115,7 @@ test("reading comes first, then writing takes turns with it", () => {
 
 test("a clue never gives away the answer", () => {
   assert.deepEqual(cluesFor(card("電話")), ["telephone", "phone call", "phone number"]);
-  assert.deepEqual(cluesFor(card("一點兒")), []);
+  assert.deepEqual(cluesFor(card("唸")), []);
 });
 
 test("every way of typing the answer is understood", () => {

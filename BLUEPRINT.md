@@ -70,6 +70,19 @@ Optional. Without one, the app works as before and keeps words on the device.
 5. The app shows words you already know that share a character: 電話 → 電腦.
 6. The word joins your reviews.
 
+## The opening page, Today and Flashcards
+
+The app opens with only a search box, in the middle of the screen. The menu leads to the rest.
+
+**Today** has the word of the day, today's review of your own words, and your recent words.
+
+- The word of the day is worked out from the date, so it needs no connection and is the same on every device. It comes from levels 2 to 4, or a level you choose. None repeats until all have had a turn, which takes years.
+
+**Flashcards** is a section of its own, with nothing around the cards: no search, word lists or translations.
+
+- There is a deck for each level of Taiwan's list, about 14,000 words, most common first. Ten at a time: those due for review, then new ones. A card you know at first sight comes back in 8 days, any other the next day, and after that they follow the same growing gaps as reviews.
+- **They don't fill your notebook.** It holds only what you looked up or chose to add. A word in both counts as one: an answer in either place counts in the other. Progress is saved, backed up and synced with everything else.
+
 ## The notebook page
 
 Every saved word in one place. Choose a topic, a linguistic use, or both: "food & drink" + "verb" gives 吃 and 喝. Each category shows how many words it holds, and "not sorted yet" gathers the ones still to organise. Sort by recent, most looked up or pinyin, and quiz yourself on exactly the words showing.
@@ -109,6 +122,8 @@ Built. `npm test` checks the functions. `npm run test:screen` uses the finished 
 | `save`, `load` | Keep the notebook between visits | `src/notebook.ts` | Everything survives a save and reopen |
 | `merge` | Restores a backup | `src/notebook.ts` | Nothing lost, repeated or overwritten |
 | `schedule` | Decides when a word comes back | `src/review.ts` | Gaps grow, shrink and stop at a year; cramming can't stretch them |
+| `decks`, `wordOfTheDay` | List each level's words, and choose one for the day | `src/dictionary.ts` | No word comes twice |
+| `pickCards`, `scheduleCard` | Choose flashcards and when they return | `src/review.ts` | Due cards come before new ones |
 | `pickForQuiz`, `questionFor` | Choose the words and the kind of question | `src/review.ts` | Due and most looked-up words come first |
 | `checkAnswer` | Marks a typed answer | `src/review.ts` | Every way of typing is accepted; tones, ü and Taiwan readings are handled |
 | `speechFor` | Prepares audio, Taiwan or mainland | `src/pronounce.ts` | Right script per accent; warns when a character has several readings |

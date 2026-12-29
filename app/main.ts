@@ -17,6 +17,7 @@ import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
 import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
 import { onQuizPage, QUIZ_SIZE, quizView, startQuiz } from "./quiz.ts";
+import { cardsView, onCardsPage, onTodayPage, stage, type StudyHost, todayView } from "./study.ts";
 import { findGoogle, googleReady } from "./google.ts";
 import { giveFile, keepOffline, onApplePhone, onHomeScreen } from "./phone.ts";
 import { onChangedElsewhere, openNotebook, saveNotebook } from "./store.ts";
@@ -70,7 +71,7 @@ function startWorker(): Worker {
       }
     }
     // A word or quiz on screen is left alone: redrawing it would wipe a half-typed answer.
-    if (!location.hash) showMain();
+    if (!location.hash || onTodayPage() || onCardsPage()) showMain();
   });
   w.postMessage({ type: "load", folder: new URL(".", location.href).href } satisfies ToWorker);
   return w;
@@ -129,8 +130,10 @@ async function refreshWords(): Promise<void> {
   ids.forEach((id) => refreshed.add(id));
   if (!notebook.refresh(cards)) return;
   save();
-  if (onNotebookPage()) showMain();
+  if (onNotebookPage() || onTodayPage()) showMain();
 }
+
+const studying: StudyHost = { notebook: () => notebook, save, redraw: () => showMain(), ready: () => dictionaryState === "ready", work };
 
 const sort = () => void sortInBackground({
   notebook: () => notebook,
@@ -213,24 +216,24 @@ const resultRow = (query: string) => (card: Card) =>
 const tryButton = (text: string) =>
   h("button", { type: "button", class: "chip han", click: () => { input.value = text; input.dispatchEvent(new Event("input")); } }, text);
 
+function failedView(): Child[] {
+  const again = () => {
+    worker.terminate();
+    dictionaryState = "loading";
+    worker = startWorker();
+    search();
+    showMain();
+  };
+  return [h("p", {}, "The dictionary didn't load. Check your connection, then try again."),
+    h("p", { class: "play" }, h("button", { type: "button", class: "action", click: again }, "Try again"))];
+}
+
+/** The opening page: nothing but the search box, in the middle of the screen. */
+const atHome = () => !location.hash && !input.value.trim() && dictionaryState !== "failed";
+
 function resultsView(): Child[] {
-  if (dictionaryState === "failed") {
-    const again = () => {
-      worker.terminate();
-      dictionaryState = "loading";
-      worker = startWorker();
-      search();
-      showMain();
-    };
-    return [h("p", {}, "The dictionary didn't load. Check your connection, then try again."),
-      h("p", { class: "play" }, h("button", { type: "button", class: "action", click: again }, "Try again"))];
-  }
-  if (!input.value.trim()) {
-    if (notebook.words().length) return reviewPanel();
-    return [h("h1", {}, "Every word and phrase you look up stays here."),
-      h("p", {}, "Search any way you like. Choose the word you meant and it goes into your notebook, ready to sort and come back to."),
-      h("div", { class: "chips" }, ...["bank", "I want to go home", "銀行", "yin2 hang2", "ㄧㄣˊ ㄏㄤˊ"].map(tryButton))];
-  }
+  if (dictionaryState === "failed") return failedView();
+  if (atHome()) return [];
   if (!answer) return [dictionaryState === "loading" && h("p", { class: "quiet" }, "Opening the dictionary…")];
   const { query, result, pieces } = answer;
   if (!result.cards.length) {
@@ -251,20 +254,25 @@ function resultsView(): Child[] {
   ];
 }
 
-/** What waits on the home page once there are words: today's review. */
+/** Today's review, on the Today page. Someone with no words yet is shown how to begin instead. */
 function reviewPanel(): Child[] {
   const now = new Date();
   const words = notebook.words();
+  if (!words.length) {
+    return [h("h2", { class: "title" }, "Every word and phrase you look up is kept for you."),
+      h("p", {}, "Search any way you like. Choose the word you meant and it goes into your notebook, and comes back here to review."),
+      h("div", { class: "chips" }, ...["bank", "I want to go home", "銀行", "yin2 hang2", "ㄧㄣˊ ㄏㄤˊ"].map(tryButton))];
+  }
   const due = pickForQuiz(words, now, Infinity);
   const start = (early: boolean, label: string) =>
     h("div", { class: "play" }, h("button", { type: "button", class: "action", click: () => startQuiz(pickForQuiz(words, now, QUIZ_SIZE, early), showMain) }, label));
   if (due.length) {
-    return [h("h1", {}, due.length === 1 ? "1 word to review" : `${due.length} words to review`),
+    return [h("h2", { class: "title" }, due.length === 1 ? "1 word to review" : `${due.length} words to review`),
       h("p", {}, "Words come back at growing gaps as you remember them, and sooner if you look them up again."),
       start(false, due.length > QUIZ_SIZE ? `Review ${QUIZ_SIZE}` : "Start review")];
   }
   const next = pickForQuiz(words, now, 1, true)[0].review!.due;
-  return [h("h1", {}, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, "Practice anyway")];
+  return [h("h2", { class: "title" }, "You're done for today."), h("p", {}, `More to review ${whenDue(next, now)}.`), start(true, "Practice anyway")];
 }
 
 // ------------------------------------------------------------------ Word page
@@ -342,7 +350,7 @@ function wordView(word: SavedWord): Child[] {
   };
   const fact = (name: string, ...value: Child[]) => [h("dt", {}, name), h("dd", {}, ...value)];
   return [
-    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? "← Notebook" : input.value.trim() ? "← Back to results" : "← Home"),
+    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
     h("article", { class: "word-page" },
       characters(card),
       playButtons(card),
@@ -366,7 +374,7 @@ function wordView(word: SavedWord): Child[] {
         ...(card.taiwan ? fact("In Taiwan", card.taiwan.pinyin, " ", h("span", { class: "han" }, card.taiwan.bopomofo)) : []),
         ...(card.otherReadings.length ? fact("Also read", card.otherReadings.join(", "), h("small", {}, "The voice may say one of these instead.")) : []),
         ...(card.measureWords.length ? fact("Measure words", h("span", { class: "han big", lang: "zh-Hant" }, card.measureWords.join("、"))) : []),
-        ...(word.parts ? [] : fact("Taiwan level", card.level ? `${card.level} of 7 (${card.level <= 3 ? "basic" : card.level <= 5 ? "intermediate" : "advanced"})` : "not on the list")),
+        ...(word.parts ? [] : fact("Taiwan level", card.level ? `${card.level} of 7 (${stage(card.level)})` : "not on the list")),
         ...fact("Next review", word.review ? whenDue(word.review.due, new Date()) : "now")),
       picker(word, "topics", "Topic"),
       picker(word, "partsOfSpeech", "Linguistic use"),
@@ -431,6 +439,8 @@ async function restore(event: Event): Promise<void> {
 function showSaved(): void {
   const words = notebook.words();
   document.querySelector("#total")!.textContent = words.length ? String(words.length) : "";
+  const due = pickForQuiz(words, new Date(), Infinity).length;
+  document.querySelector("#due")!.textContent = due ? String(due) : "";
   const restoreButton = h("label", { class: "link" }, "Restore a backup", h("input", { type: "file", accept: ".json,application/json", change: (e) => void restore(e) }));
   const credits = h("p", {}, "Dictionary: ", h("a", { href: "https://www.mdbg.net/chinese/dictionary?page=cc-cedict" }, "CC-CEDICT"),
     " (", h("a", { href: "https://creativecommons.org/licenses/by-sa/4.0/" }, "CC BY-SA 4.0"), "). Levels: Taiwan's National Academy for Educational Research (TBCL).",
@@ -460,34 +470,40 @@ function showSaved(): void {
 function showMain(): void {
   const id = openWordId();
   const word = id ? notebook.get(id) : undefined;
-  if (onQuizPage() && input.value) {
+  if ((onQuizPage() || onTodayPage() || onCardsPage()) && input.value) {
     input.value = "";
     search();
   }
   const quiz = onQuizPage() ? quizView({ notebook: () => notebook, save, redraw: showMain, picture: (word) => pictureImage(word, "") }) : null;
+  const cards = onCardsPage() ? (dictionaryState === "failed" ? failedView() : cardsView(studying)) : null;
+  const today = onTodayPage();
   const browsing = onNotebookPage();
   const settings = onSettingsPage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? (browsing ? notebookView(notebook, showMain) : settings ? settingsView(() => { showSaved(); changed(); sort(); if (!prefs().pictures) void forgetLibraryPhotos(notebook).catch(() => {}); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : settings ? settingsView(() => { showSaved(); changed(); sort(); if (!prefs().pictures) void forgetLibraryPhotos(notebook).catch(() => {}); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
     words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
-  document.body.classList.toggle("busy", Boolean(quiz || word || settings || lesson !== null || signing || input.value.trim()));
+  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || lesson !== null || signing || input.value.trim()));
   document.body.classList.toggle("browsing", browsing);
+  document.body.classList.toggle("home", atHome());
+  // Flashcards are only for studying: no search box, word list or anything else around them.
+  document.body.classList.toggle("studying", Boolean(cards));
   for (const link of document.querySelectorAll("nav a")) {
-    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : !location.hash;
+    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : link.id === "to-cards" ? Boolean(cards) : today || Boolean(quiz);
     if (here) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  // The word list and search box could show the answers, so a quiz clears both away.
-  document.body.classList.toggle("quizzing", Boolean(quiz));
+  // The word list and search box could show the answers, so quizzes and flashcards clear both away.
+  document.body.classList.toggle("quizzing", Boolean(quiz || cards));
   // On a phone each row of categories scrolls sideways, so bring the chosen one into view.
   for (const chip of main.querySelectorAll<HTMLElement>(".filters .chip[aria-current]")) {
     const row = chip.parentElement!;
     row.scrollLeft = chip.offsetLeft - row.offsetLeft - (row.clientWidth - chip.offsetWidth) / 2;
   }
-  main.querySelector<HTMLElement>("[data-focus]")?.focus();
+  // On a small phone, moving to the button below a flashcard would scroll the word itself out of sight.
+  main.querySelector<HTMLElement>("[data-focus]")?.focus({ preventScroll: Boolean(cards) });
 }
 
 /** Enter may come before the answer does, so the search is noted and acted on when its answer arrives. */
@@ -527,7 +543,7 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId()) cameFrom = onNotebookPage() ? location.hash : "";
+  if (!openWordId()) cameFrom = onNotebookPage() || onTodayPage() ? location.hash : "";
   showMain();
   scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
@@ -537,7 +553,9 @@ const picturesReady = Promise.race([
   loadPictures().then(async () => { if (await adoptPictures(notebook)) save(); }).catch(() => {}),
   new Promise((done) => setTimeout(done, 1500)),
 ]);
-if (onNotebookPage()) cameFrom = location.hash;
+if (onNotebookPage() || onTodayPage()) cameFrom = location.hash;
+// Decided before anything loads, so a page opened directly doesn't first flash the opening one.
+document.body.classList.toggle("home", atHome());
 showSaved();
 // Pictures come first, so a word opened directly doesn't go looking for one it already has.
 void picturesReady.then(showMain);
@@ -558,8 +576,8 @@ void picturesReady.then(() => startAccounts({
     saveNotebook(notebook);
     void refreshWords();
     showSaved();
-    // The home page and notebook show the new words at once. Anything being read or typed is left alone.
-    if (onNotebookPage() || (!location.hash && !input.value.trim())) showMain();
+    // The Today page and notebook show the new words at once. Anything being read or typed is left alone.
+    if (onNotebookPage() || onTodayPage()) showMain();
   },
 }));
 /** Checked again whenever the app is returned to, since it can stay open for days. */
@@ -570,6 +588,12 @@ const checkGoogle = () => void findGoogle().then((changed) => {
 });
 checkGoogle();
 addEventListener("online", checkGoogle);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") checkGoogle(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "visible") return;
+  checkGoogle();
+  // It may be a new day, with a new word and more to review.
+  showSaved();
+  if (onTodayPage()) showMain();
+});
 sort();
-if (damaged) notify("Your saved words couldn't be read. The original was kept in this browser, and you can restore a backup below.");
+if (damaged) notify("Your saved words couldn't be read. The original was kept in this browser, and you can restore a backup from the Today page.");

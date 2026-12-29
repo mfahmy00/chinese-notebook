@@ -14,12 +14,13 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <script type="module" src="/app/main.ts"></script>
   </head>
-  <body>
+  <body class="home">
     <header>
       <div class="bar">
-        <a class="name han" href="#" lang="zh-Hant" data-home>生字簿</a>
+        <a class="name han" href="#" lang="zh-Hant" title="Look up a word" data-home>生字簿</a>
         <nav aria-label="Pages">
-          <a href="#" data-home>Look up</a>
+          <a href="#today" id="to-today">Today <span class="count" id="due"></span></a>
+          <a href="#flashcards" id="to-cards">Flashcards</a>
           <a href="#notebook" id="to-notebook">Notebook <span class="count" id="total"></span></a>
           <a href="#account" id="to-account" hidden>Sign in</a>
         </nav>

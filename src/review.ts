@@ -27,23 +27,28 @@ function dayStart(at: Date): Date {
   return day;
 }
 
+/** What reviewing needs to know. A flashcard's word may never have been looked up, so it can have no searches. */
+export type Reviewed = Pick<SavedWord, "review"> & Partial<Pick<SavedWord, "searches">>;
+
 /** Looking a word up again after reviewing it is a sign it was forgotten. */
-function lookedUpAgain(word: SavedWord): boolean {
-  return Boolean(word.review && word.searches.at(-1)!.at > word.review.last);
+function lookedUpAgain(word: Reviewed): boolean {
+  return Boolean(word.review && (word.searches?.at(-1)?.at ?? "") > word.review.last);
 }
 
-export function isDue(word: SavedWord, now: Date): boolean {
+export function isDue(word: Reviewed, now: Date): boolean {
   return !word.review || lookedUpAgain(word) || word.review.due <= now.toISOString();
 }
 
-export function schedule(word: SavedWord, grade: Grade, now: Date): Review {
+/** The start of a review day, some days after another moment. */
+function daysAfter(at: Date, days: number): string {
+  const day = dayStart(at);
+  day.setDate(day.getDate() + days);
+  return day.toISOString();
+}
+
+export function schedule(word: Reviewed, grade: Grade, now: Date): Review {
   const old = word.review ?? { interval: 0, ease: 2.5, streak: 0, forgotten: 0 };
   const last = now.toISOString();
-  const inDays = (days: number) => {
-    const day = dayStart(now);
-    day.setDate(day.getDate() + days);
-    return day.toISOString();
-  };
   if (grade === "forgot") {
     // Missing it twice in one sitting is one slip, not two.
     const slip = !word.review || old.streak > 0;
@@ -67,7 +72,40 @@ export function schedule(word: SavedWord, grade: Grade, now: Date): Review {
     streak++;
   }
   interval = Math.min(LONGEST_GAP, interval);
-  return { due: inDays(interval), last, interval, ease, streak, forgotten: old.forgotten };
+  return { due: daysAfter(now, interval), last, interval, ease, streak, forgotten: old.forgotten };
+}
+
+/** A flashcard known at first sight was learned before, so it starts with a gap of about a week instead of a day. */
+export function scheduleCard(word: Reviewed, grade: Grade, now: Date): Review {
+  const at = now.toISOString();
+  const known = !word.review && !word.searches && grade === "knew";
+  return schedule(known ? { review: { due: at, last: at, interval: 3, ease: 2.5, streak: 2, forgotten: 0 } } : word, grade, now);
+}
+
+/** A flashcard's review in few letters, since there can be thousands: last seen in seconds, interval, ease, streak, times forgotten. */
+export type Packed = [number, number, number, number, number];
+export const pack = (r: Review): Packed => [Math.floor(Date.parse(r.last) / 1000), r.interval, Math.round(r.ease * 100) / 100, r.streak, r.forgotten];
+export function unpack([seconds, interval, ease, streak, forgotten]: Packed): Review {
+  const last = new Date(seconds * 1000);
+  return { due: interval ? daysAfter(last, interval) : last.toISOString(), last: last.toISOString(), interval, ease, streak, forgotten };
+}
+
+/** The next cards of a deck: those due for review, longest waiting first, then new ones in the deck's order. */
+export function pickCards(deck: string[], progress: (id: string) => Reviewed, now: Date, limit: number): string[] {
+  const seen = deck.map((id) => ({ id, word: progress(id) }));
+  const due = seen.filter(({ word }) => word.review && isDue(word, now)).sort((a, b) => a.word.review!.due.localeCompare(b.word.review!.due));
+  return [...due, ...seen.filter(({ word }) => !word.review)].slice(0, limit).map(({ id }) => id);
+}
+
+/** How far you are in a deck. A word counts as learned while you remember it. */
+export function deckProgress(deck: string[], progress: (id: string) => Reviewed, now: Date): { seen: number; learned: number; due: number; next?: string } {
+  const seen = deck.map(progress).filter((w) => w.review);
+  return {
+    seen: seen.length,
+    learned: seen.filter((w) => w.review!.streak > 0).length,
+    due: seen.filter((w) => isDue(w, now)).length,
+    next: seen.map((w) => w.review!.due).sort()[0],
+  };
 }
 
 /** Due words first, most looked-up first. With `early`, words that aren't due yet fill the remaining places. */

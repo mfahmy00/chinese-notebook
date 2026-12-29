@@ -40,7 +40,7 @@ function finished(host: Host, done: Quiz): Child[] {
       h("a", { class: "chip han", href: wordLink(w.card.id) }, `${w.card.traditional} ${w.card.pinyin}`))),
     h("div", { class: "play" },
       left.length > 0 && button(`Keep going (${left.length} left)`, () => startQuiz(left.slice(0, QUIZ_SIZE), host.redraw), { "data-focus": "" }),
-      h("a", { class: "back", href: "#" }, "Back to my words")),
+      h("a", { class: "back", href: "#today" }, "Back to Today")),
   ];
 }
 
@@ -54,7 +54,7 @@ export function quizView(host: Host): Child[] {
   const current = quiz;
   if (!current.total) {
     quiz = null;
-    return [h("h1", {}, "Nothing to review right now."), h("a", { class: "back", href: "#" }, "Back to my words")];
+    return [h("h1", {}, "Nothing to review right now."), h("a", { class: "back", href: "#today" }, "Back to Today")];
   }
   // A word may have been removed since the quiz began.
   while (current.queue.length && !notebook.get(current.queue[0])) {
@@ -94,7 +94,7 @@ export function quizView(host: Host): Child[] {
   // A picture is a clue to the word, so a reading question holds it back until the answer.
   const picture = host.picture(word);
   const top = h("div", { class: "quiz-top" },
-    h("span", { class: "quiet" }, `${current.queue.length} to go`), h("a", { href: "#" }, "Stop here"));
+    h("span", { class: "quiet" }, `${current.queue.length} to go`), h("a", { href: "#today" }, "Stop here"));
   const meanings = h("ol", { class: "meanings" }, ...card.english.slice(0, 6).map((e) => h("li", {}, e)));
 
   if (kind === "read") {
@@ -137,8 +137,8 @@ export function quizView(host: Host): Child[] {
       gradeButton(earned, "Next", "1", true)))];
 }
 
-/** Number keys choose a grade, so a quiz can be done without the mouse. */
+/** Number keys choose a grade, so quizzes and flashcards can be done without the mouse. */
 addEventListener("keydown", (event) => {
-  if (!onQuizPage() || event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey) return;
+  if (event.target instanceof HTMLInputElement || event.metaKey || event.ctrlKey || event.altKey) return;
   document.querySelector<HTMLElement>(`#main [data-key="${CSS.escape(event.key)}"]`)?.click();
 });

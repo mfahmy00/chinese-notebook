@@ -1,5 +1,5 @@
 import { type Card, PARTS_OF_SPEECH, type PartOfSpeech } from "./dictionary.ts";
-import { type Grade, type Review, schedule } from "./review.ts";
+import { type Grade, pack, type Packed, type Review, type Reviewed, schedule, scheduleCard, unpack } from "./review.ts";
 import type { Sorting, Suggestion } from "./prompts.ts";
 import { pinyinKey } from "./sounds.ts";
 
@@ -74,7 +74,7 @@ export type SortBy = "recent" | "most" | "pinyin" | "level";
 export type Browse = { topic?: string; use?: string; level?: string; sort?: SortBy };
 const LEVELS = ["1", "2", "3", "4", "5", "6", "7"];
 
-type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string> };
+type Saved = { version: 1; words: SavedWord[]; lessons?: Lesson[]; removed?: Record<string, string>; studied?: Record<string, Packed> };
 
 /** The word collection. It holds no file or database code, so the same class works on a phone, web page or server. */
 export class Notebook {
@@ -82,6 +82,8 @@ export class Notebook {
   readonly #lessons = new Map<string, Lesson>();
   /** When each word was removed, so another device removes it too instead of bringing it back. */
   readonly #removed = new Map<string, string>();
+  /** Words studied with flashcards. They needn't be in the notebook, which holds only what you chose to keep. */
+  readonly #studied = new Map<string, Packed>();
 
   /** Saves a word, or adds another search to one already saved. The user's own categories are never overwritten. */
   record(query: string, card: Card, at: Date = new Date()): SavedWord {
@@ -93,6 +95,8 @@ export class Notebook {
       return existing;
     }
     const word: SavedWord = { card, topics: [], partsOfSpeech: [...card.partsOfSpeech], searches: [search] };
+    const studied = this.#studied.get(card.id);
+    if (studied) word.review = unpack(studied);
     this.#words.set(card.id, word);
     return word;
   }
@@ -220,6 +224,24 @@ export class Notebook {
     return word;
   }
 
+  /** How well a word is known, whether from quizzes, flashcards or both. The latest answer counts. */
+  progress(id: string): Reviewed {
+    const word = this.#words.get(id);
+    const packed = this.#studied.get(id);
+    const studied = packed && unpack(packed);
+    const review = studied && studied.last > (word?.review?.last ?? "") ? studied : word?.review ?? studied;
+    return { ...(review ? { review } : {}), ...(word ? { searches: word.searches } : {}) };
+  }
+
+  /** Records a flashcard answer. A word that is also in the notebook has it count there too. */
+  study(id: string, grade: Grade, at: Date = new Date()): Review {
+    const review = scheduleCard(this.progress(id), grade, at);
+    this.#studied.set(id, pack(review));
+    const word = this.#words.get(id);
+    if (word) word.review = review;
+    return review;
+  }
+
   /**
    * The words in one topic, one linguistic use, or both, with how many words each choice would show.
    * A word in two topics is found under both. UNSORTED finds words that have none.
@@ -305,6 +327,11 @@ export class Notebook {
       if (mine.noPicture) delete mine.photo;
       if (theirs.review && theirs.review.last > (mine.review?.last ?? "")) mine.review = { ...theirs.review };
     }
+    for (const [id, theirs] of other.#studied) {
+      const mine = this.#studied.get(id);
+      // Two answers in the same second are settled the same way on both sides.
+      if (!mine || theirs[0] > mine[0] || (theirs[0] === mine[0] && String(theirs) > String(mine))) this.#studied.set(id, [...theirs]);
+    }
     for (const [id, at] of other.#removed) if (at > (this.#removed.get(id) ?? "")) this.#removed.set(id, at);
     for (const [id, at] of this.#removed) {
       const word = this.#words.get(id);
@@ -329,7 +356,7 @@ export class Notebook {
   }
 
   save(): string {
-    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}) } satisfies Saved);
+    return JSON.stringify({ version: 1, words: [...this.#words.values()], ...(this.#lessons.size ? { lessons: [...this.#lessons.values()] } : {}), ...(this.#removed.size ? { removed: Object.fromEntries(this.#removed) } : {}), ...(this.#studied.size ? { studied: Object.fromEntries(this.#studied) } : {}) } satisfies Saved);
   }
 
   /** The same text for the same content, whatever order it was added in. For telling whether two copies differ. */
@@ -351,6 +378,7 @@ export class Notebook {
     for (const w of data.words) notebook.#words.set(w.card.id, w);
     for (const l of data.lessons ?? []) notebook.#lessons.set(l.point, l);
     for (const [id, at] of Object.entries(data.removed ?? {})) notebook.#removed.set(id, at);
+    for (const [id, packed] of Object.entries(data.studied ?? {})) notebook.#studied.set(id, packed);
     return notebook;
   }
 }

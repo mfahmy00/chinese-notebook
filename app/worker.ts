@@ -13,6 +13,8 @@ export type Jobs = {
   lesson: { input: { reply: string; point: string }; result: Lesson | null };
   plain: { input: { chinese: string; english: string }; result: Suggestion[] | null };
   cards: { input: { ids: string[] }; result: Card[] | null };
+  decks: { input: Record<string, never>; result: string[][] | null };
+  daily: { input: { day: number; level?: number }; result: Card | null };
 };
 type Job = { [K in keyof Jobs]: { job: K; input: Jobs[K]["input"] } }[keyof Jobs];
 export type ToWorker = { type: "load"; folder: string } | { type: "search"; id: number; query: string } | ({ type: "job"; id: number } & Job);
@@ -47,6 +49,8 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
       return made && [made];
     }
     case "cards": return input.ids.flatMap((id) => dictionary.byId(id) ?? []);
+    case "decks": return dictionary.decks();
+    case "daily": return dictionary.wordOfTheDay(input.day, input.level) ?? null;
   }
 }
 

@@ -8,6 +8,8 @@ export type Prefs = {
   ownPhotos: boolean;
   /** Feedback the person asked the AI to remember. */
   wishes: string[];
+  /** Level the word of the day comes from. 0 is the usual mix. */
+  daily: number;
   at: string;
 };
 const MOST_WISHES = 20;
@@ -15,9 +17,9 @@ const MOST_WISHES = 20;
 export function prefs(): Prefs {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null");
-    return { pictures: saved?.pictures !== false, ownPhotos: saved?.ownPhotos !== false, wishes: Array.isArray(saved?.wishes) ? saved.wishes.filter((w: unknown) => typeof w === "string").slice(-MOST_WISHES) : [], at: typeof saved?.at === "string" ? saved.at : "" };
+    return { pictures: saved?.pictures !== false, ownPhotos: saved?.ownPhotos !== false, wishes: Array.isArray(saved?.wishes) ? saved.wishes.filter((w: unknown) => typeof w === "string").slice(-MOST_WISHES) : [], daily: [1, 2, 3, 4, 5, 6, 7].includes(saved?.daily) ? saved.daily : 0, at: typeof saved?.at === "string" ? saved.at : "" };
   } catch {
-    return { pictures: true, ownPhotos: true, wishes: [], at: "" };
+    return { pictures: true, ownPhotos: true, wishes: [], daily: 0, at: "" };
   }
 }
 export const setPrefs = (change: Partial<Prefs>) => localStorage.setItem(KEY, JSON.stringify({ ...prefs(), ...change, at: new Date().toISOString() }));

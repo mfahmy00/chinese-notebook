@@ -68,8 +68,17 @@ const IRREGULAR: Record<string, string> = {
 
 const MINOR = /^(old |erhua |archaic |japanese )?variant of|^surname |^used in |^see |\((literary|dialect|old|archaic|slang|bound form|classical)\b/i;
 
+/** An entry that only points to another spelling: "variant of 家具[jia1 ju4]". */
+const ONLY_VARIANT = /^(?:old |erhua |archaic )?variant of ([^|[\s,]+)(?:\|[^[\s]+)?\[([^\]]+)\]$/;
+export const LEVELS = 7;
+const DAILY_USES: PartOfSpeech[] = ["noun", "verb", "adjective", "adverb", "idiom"];
+const idOf = (e: RawEntry) => `${e.traditional}|${e.simplified}|${e.pinyin}`;
+
 export class Dictionary {
   readonly #entries: RawEntry[];
+  #decks?: string[][];
+  /** Words that can be the word of the day, by level. */
+  readonly #pools = new Map<number | undefined, Card[]>();
   #byBopomofo?: Map<string, RawEntry[]>;
   readonly #stats: WordStats;
   readonly #byCharacters = new Map<string, RawEntry[]>();
@@ -127,6 +136,54 @@ export class Dictionary {
   /** The word with exactly this id. */
   byId(id: string): Card | undefined {
     return this.readings(id.split("|")[0]).find((c) => c.id === id);
+  }
+
+  /**
+   * The words of each level, most common first: decks()[0] is level 1. A word with two spellings of the same meaning, such as
+   * 臺灣 and 台灣, comes once.
+   */
+  decks(): string[][] {
+    return (this.#decks ??= this.#makeDecks());
+  }
+
+  #makeDecks(): string[][] {
+    const decks: string[][] = Array.from({ length: LEVELS }, () => []);
+    const seen = new Set<string>();
+    const ranked = new Set<string>();
+    const ranks = new Map<string, number>();
+    const spelling = (e: RawEntry) => (ONLY_VARIANT.test(e.english[0]) ? 2 : e.traditional.includes("裏") ? 1 : 0);
+    const words = this.#entries.filter((e) => e.level).sort((a, b) => Number(a.level) - Number(b.level) || spelling(a) - spelling(b));
+    for (const e of words) {
+      const key = `${e.simplified}|${e.pinyin}|${this.#meanings(e)[0]}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      decks[Number(e.level) - 1].push(idOf(e));
+      // How common a word is counts its characters, whichever way they are read. The easiest reading is nearly always the usual one, so
+      // the others, such as 好 hào, step back.
+      ranks.set(idOf(e), (this.#stats[e.simplified]?.frequency ?? 1e6) + (ranked.has(e.simplified) ? 2000 : 0));
+      ranked.add(e.simplified);
+    }
+    for (const deck of decks) deck.sort((a, b) => ranks.get(a)! - ranks.get(b)!);
+    return decks;
+  }
+
+  /**
+   * One word for each day, the same on every device, with none repeated until all have had a turn. `day` is any count that goes up
+   * by one a day. Without a level it comes from levels 2 to 4: useful, but not the first words everyone learns.
+   */
+  wordOfTheDay(day: number, level?: number): Card | undefined {
+    let pool = this.#pools.get(level);
+    if (!pool) {
+      const ids = level ? this.decks()[level - 1] ?? [] : this.decks().slice(1, 4).flat();
+      // A particle or a lone character says little without a sentence around it.
+      pool = ids.flatMap((id) => this.byId(id) ?? []).filter((c) => [...c.traditional].length > 1 && !MINOR.test(c.english[0]) && c.partsOfSpeech.some((p) => DAILY_USES.includes(p)));
+      this.#pools.set(level, pool);
+    }
+    // A step that shares no factor with the number of words visits each of them once, far from the one before.
+    const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+    let step = Math.floor(pool.length * 0.618) || 1;
+    while (gcd(step, pool.length) > 1) step++;
+    return pool[(((day % pool.length) + pool.length) * step) % pool.length];
   }
 
   /** Splits text that has no entry of its own into the longest pieces that do: 我喝水 → 我, 喝, 水. */
@@ -191,13 +248,21 @@ export class Dictionary {
     return [...new Set(all)].filter((p) => p !== mine);
   }
 
+  /** What an entry means. One that only points to another spelling borrows that word's meanings. */
+  #meanings(e: RawEntry): string[] {
+    const [, word, pinyin] = e.english.every((g) => ONLY_VARIANT.test(g)) ? e.english[0].match(ONLY_VARIANT)! : [];
+    const target = word && this.#byCharacters.get(word)?.find((o) => o.traditional === word && o.pinyin === pinyin && !ONLY_VARIANT.test(o.english[0]));
+    return target ? [...target.english, ...e.english] : e.english;
+  }
+
   #card(e: RawEntry): Card {
     const stats = this.#stats[e.simplified];
-    const measures = e.english.flatMap((g) => g.match(/CL:([^)]+)/)?.[1].split(",") ?? []);
-    const taiwan = e.english.map((g) => g.match(/^Taiwan pr\. \[([^\]]+)\]/)?.[1]).find(Boolean);
-    const english = e.english.filter((g) => !g.startsWith("CL:") && !/^Taiwan pr\. \[/.test(g)).map((g) => g.replace(/\s*\(CL:[^)]+\)/, ""));
+    const meanings = this.#meanings(e);
+    const measures = meanings.flatMap((g) => g.match(/CL:([^)]+)/)?.[1].split(",") ?? []);
+    const taiwan = meanings.map((g) => g.match(/^Taiwan pr\. \[([^\]]+)\]/)?.[1]).find(Boolean);
+    const english = meanings.filter((g) => !g.startsWith("CL:") && !/^Taiwan pr\. \[/.test(g)).map((g) => g.replace(/\s*\(CL:[^)]+\)/, ""));
     return {
-      id: `${e.traditional}|${e.simplified}|${e.pinyin}`,
+      id: idOf(e),
       traditional: e.traditional,
       simplified: e.simplified,
       ...reading(e.pinyin),

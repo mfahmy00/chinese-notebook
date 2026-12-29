@@ -34,7 +34,10 @@ export function levelsFor(entries: RawEntry[], list: string): Map<RawEntry, stri
         const heard = found.filter((e) => sound(e.pinyin) === sound(spoken) || sound(taiwan(e)) === sound(spoken));
         // Failing an exact match, the letters alone settle it, and a word with one reading needs no settling.
         const close = heard.length ? heard : found.filter((e) => pinyinKey(e.pinyin).letters === pinyinKey(spoken).letters);
-        for (const e of close.length ? close : found.length === 1 ? found : []) give(e, level);
+        const matched = close.length ? close : found.length === 1 ? found : [];
+        // 加 in the list means "to add", not its other entry, "Canada".
+        const ordinary = matched.filter((e) => !/^[A-Z]/.test(e.pinyin) && !/^(see|used in) /.test(e.english[0]));
+        for (const e of ordinary.length ? ordinary : matched) give(e, level);
       }
     }
   }

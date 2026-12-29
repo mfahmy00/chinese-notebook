@@ -14,7 +14,7 @@ const card = (word: string) => dictionary.readings(word)[0];
 async function begin(notebook: Notebook, today: Date) {
   await app.page.clock.setFixedTime(today);
   await app.page.evaluate((saved) => localStorage.setItem("chinese-notebook", saved), notebook.save());
-  await app.page.goto(app.url);
+  await app.page.goto(`${app.url}#today`);
   await app.page.reload();
 }
 function words(...list: string[]) {
@@ -39,7 +39,7 @@ test("a reading question hides the sound and meaning until asked", async () => {
   assert.match(await shown(), /bank/);
   await button("Knew it").click();
   await app.page.getByText("You remembered every one.").waitFor();
-  await app.page.getByText("Back to my words").click();
+  await app.page.getByText("Back to Today").click();
   await app.page.getByText("More to review tomorrow.").waitFor();
   assert.deepEqual(app.errors, []);
 });
@@ -129,7 +129,7 @@ test("looking a word up again puts it back in the quiz", async () => {
   await app.page.clock.setFixedTime(day(1, 13));
   await app.page.getByRole("searchbox").fill("telephone");
   await app.page.locator(".result", { hasText: "電話" }).first().click();
-  await app.page.locator(".name").click();
+  await app.page.locator("#to-today").click();
   await app.page.getByRole("heading", { name: "1 word to review" }).waitFor();
 });
 

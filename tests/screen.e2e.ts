@@ -27,7 +27,7 @@ test("search, save, and find the word again after reopening", async () => {
   assert.match(await card.innerText(), /银行/);
   assert.match(await card.innerText(), /yín/);
   assert.deepEqual(await card.locator(".bopomofo").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label"))), ["ㄧㄣˊ", "ㄏㄤˊ"]);
-  await app.page.goto(app.url);
+  await app.page.goto(`${app.url}#today`);
   await mine().getByText("銀行").waitFor();
   assert.deepEqual(app.errors, []);
 });
@@ -121,7 +121,7 @@ test("each word shows its level, in results, on its page and in the notebook, wh
   await result("銀行").click();
   await app.page.getByText("2 of 7 (basic)").waitFor();
   await saveWord("love", "愛");
-  await app.page.locator(".name").click();
+  await app.page.locator("#to-today").click();
   await mine().getByText("Level 1").waitFor();
   await openNotebook();
   await category("Level 2").click();
@@ -207,6 +207,7 @@ test("a backup moves every word to another device", async () => {
   await upload(Buffer.from("not a notebook"));
   await page2.getByText("nothing was changed").waitFor();
   await upload(backup);
+  await page2.locator("#to-today").click();
   await page2.locator("#saved").getByText("銀行").waitFor();
   await other.close();
 });

@@ -261,6 +261,7 @@ test("example sentences use the word, and can be saved", async () => {
   for (const w of ["喝", "水"]) notebook.categorize(notebook.record(w, card(w)).card.id, { topics: ["food & drink"] });
   await turnOn();
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("喝").click();
   await button("Write some with words I know").click();
   await app.page.locator(".result.phrase", { hasText: "我喝水。" }).click();
@@ -298,6 +299,7 @@ test("a picture appears by itself, is shrunk and credited, and shows in the note
   const notebook = new Notebook();
   notebook.record("bank", card("銀行"));
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await picture().waitFor();
   assert.deepEqual(asked, ["bank filetype:bitmap"]);
@@ -330,6 +332,7 @@ test("a picture can be swapped or removed, and a removed one doesn't come back",
   const notebook = new Notebook();
   notebook.record("bank", card("銀行"));
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await picture().waitFor();
   await button("Change picture").click();
@@ -351,10 +354,12 @@ test("little grammar words get no picture, and a busy photo library causes no fu
   notebook.record("because", card("因為"));
   notebook.record("bank", card("銀行"));
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("因為").click();
   await button("Add a picture").waitFor();
   assert.equal(asked, 0);
   await app.page.locator(".name").click();
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await button("Add a picture").click();
   await app.page.getByText("The photo library is busy").waitFor();
@@ -367,11 +372,12 @@ test("your own photo works, and a backup carries pictures but never the AI key",
   notebook.record("bank", card("銀行"));
   await turnOn();
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await picture().waitFor();
   await app.page.locator(".picture input[type=file]").setInputFiles({ name: "me.jpg", mimeType: "image/jpeg", buffer: jpeg });
   await picture().waitFor();
-  await app.page.locator(".name").click();
+  await app.page.locator("#to-today").click();
   const [file] = await Promise.all([app.page.waitForEvent("download"), button("Save a backup").click()]);
   const backup = readFileSync(await file.path());
   assert.doesNotMatch(backup.toString(), /sk-ant/);
@@ -379,6 +385,7 @@ test("your own photo works, and a backup carries pictures but never the AI key",
   const page = await other.newPage();
   await page.goto(app.url);
   await page.locator("input[type=file]").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: backup });
+  await page.locator("#to-today").click();
   await page.locator("#saved").getByText("銀行").click();
   await page.locator(".word-page .picture > img").waitFor();
   await other.close();
@@ -389,6 +396,7 @@ test("a tampered backup can't slip in a picture that isn't one", async () => {
   const { id } = notebook.record("bank", card("銀行")).card;
   const backup = { ...JSON.parse(notebook.save()), pictures: { [id]: { data: "https://evil.example/track.gif", link: "javascript:alert(1)" } } };
   await app.page.locator("input[type=file]").setInputFiles({ name: "b.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(backup)) });
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await button("Add a picture").waitFor();
   assert.equal(await picture().count(), 0);
@@ -433,7 +441,9 @@ async function fakeGoogle(answer: () => { status?: number; json: unknown }) {
 test("someone with no key gets a free translation, credited to Google, and can save it", async () => {
   const asked = await fakeGoogle(() => ({ json: { text: "我想回家。" } }));
   await begin();
+  await app.page.locator("#to-today").click();
   await app.page.getByText("Add AI for in-depth answers").waitFor();
+  await app.page.locator(".name").click();
   await search("I want to go home");
   await button(/^Translate/).click();
   await app.page.locator(".result.phrase", { hasText: "wǒ xiǎng huí jiā" }).waitFor();
@@ -451,7 +461,9 @@ test("someone with no key gets a free translation, credited to Google, and can s
 test("a Chinese sentence is put into English for free, and saved", async () => {
   const asked = await fakeGoogle(() => ({ json: { text: "I want to go home." } }));
   await begin();
+  await app.page.locator("#to-today").click();
   await app.page.getByText("Add AI for in-depth answers").waitFor();
+  await app.page.locator(".name").click();
   await search("我想回家");
   await app.page.getByRole("searchbox").press("Enter");
   await app.page.getByText("Saved 我想回家 to your notebook.").waitFor();
@@ -629,7 +641,9 @@ test("a lesson can be sent back too, and the old one stays if the new one fails"
 test("when the free translator is used up, it says so and points to AI", async () => {
   await fakeGoogle(() => ({ status: 429, json: { problem: "limit" } }));
   await begin();
+  await app.page.locator("#to-today").click();
   await app.page.getByText("Add AI for in-depth answers").waitFor();
+  await app.page.locator(".name").click();
   await search("I want to go home");
   await button(/^Translate/).click();
   await app.page.getByText("reached its limit").waitFor();
@@ -642,6 +656,7 @@ test("pictures can be turned off, which clears library photos, and back on", asy
   const notebook = new Notebook();
   notebook.record("bank", card("銀行"));
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("銀行").click();
   await picture().waitFor();
   const kept = () => app.page.evaluate(() => new Promise<number>((done) => {
@@ -698,6 +713,7 @@ test("a failed answer isn't kept, and example sentences are written once", async
   notebook.categorize(notebook.record("drink", card("喝")).card.id, { topics: ["food & drink"] });
   await turnOn();
   await begin(notebook);
+  await app.page.locator("#to-today").click();
   await app.page.locator("#saved").getByText("喝").click();
   await button("Write some with words I know").click();
   await app.page.locator(".verdict.bad").waitFor();

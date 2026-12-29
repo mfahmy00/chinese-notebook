@@ -75,6 +75,7 @@ test("after one visit the app opens, searches and saves with no connection at al
   await page.reload();
   await lookUp(page, "bank", "銀行");
   await page.goto(site.url);
+  await page.locator("#to-today").click();
   await page.getByRole("heading", { name: "1 word to review" }).waitFor();
   await page.locator("#to-notebook").click();
   await page.getByRole("heading", { name: "All words 1" }).waitFor();
@@ -97,6 +98,7 @@ test("an update arrives by itself, without fetching the dictionary again or losi
   await page.reload();
   assert.equal(await page.title(), "Version 2");
   assert.equal(site.requests.includes("dictionary.txt"), false);
+  await page.locator("#to-today").click();
   await page.locator("#saved").getByText("銀行").waitFor();
 });
 
@@ -156,7 +158,7 @@ test("on the Home Screen a backup goes to the share sheet, and can be restored",
   assert.equal(await page.getByText("Add to your Home Screen").count(), 0);
   await lookUp(page, "bank", "銀行");
   await page.getByText("← Back to results").click();
-  await page.getByText("Look up", { exact: true }).click();
+  await page.locator("#to-today").click();
   await page.getByText("kept in this app only").waitFor();
   await page.getByRole("button", { name: "Save a backup" }).click();
   await page.waitForFunction(() => "shared" in window);
@@ -171,7 +173,7 @@ test("a failed backup says so, and closing the share sheet does not", async (t) 
   for (const [share, notices] of [["fails", 1], ["cancelled", 0]] as const) {
     const page = await iPhone(site.url, { homeScreen: true, share });
     await lookUp(page, "bank", "銀行");
-    await page.getByText("Look up", { exact: true }).click();
+    await page.locator("#to-today").click();
     await page.getByRole("button", { name: "Save a backup" }).click();
     await page.waitForTimeout(300);
     assert.equal(await page.getByText("couldn't be saved").count(), notices, share);
@@ -182,11 +184,13 @@ test("Safari on an iPhone explains how to add the app; a computer doesn't", asyn
   const site = await host();
   cleanUp(t, site.clean);
   const page = await iPhone(site.url, { homeScreen: false, share: "works" });
+  await page.locator("#to-today").click();
   await page.getByText("Add to your Home Screen").click();
   await page.getByText("keeps its own notebook").waitFor();
   assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 393);
   const computer = await (await browser.newContext({ serviceWorkers: "block" })).newPage();
   await computer.goto(site.url);
+  await computer.locator("#to-today").click();
   await computer.getByText("Restore a backup").waitFor();
   assert.equal(await computer.getByText("Add to your Home Screen").count(), 0);
 });
