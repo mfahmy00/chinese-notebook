@@ -32,6 +32,13 @@ const TABLES = [
   "CREATE TABLE IF NOT EXISTS reminders (endpoint TEXT PRIMARY KEY, time TEXT NOT NULL, zone TEXT NOT NULL, next INTEGER NOT NULL, studied INTEGER NOT NULL DEFAULT 0)",
   "CREATE INDEX IF NOT EXISTS reminders_next ON reminders (next)",
   "CREATE TABLE IF NOT EXISTS push_keys (id INTEGER PRIMARY KEY CHECK (id = 1), public TEXT NOT NULL, private TEXT NOT NULL, site TEXT NOT NULL)",
+  // What is looked up most. No line says by whom. "seen" can't be traced once the day's salt is gone.
+  "CREATE TABLE IF NOT EXISTS popular (kind TEXT NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (kind, key, day))",
+  "CREATE INDEX IF NOT EXISTS popular_day ON popular (kind, day)",
+  "CREATE TABLE IF NOT EXISTS popular_text (key TEXT PRIMARY KEY, chinese TEXT NOT NULL, english TEXT NOT NULL)",
+  "CREATE TABLE IF NOT EXISTS popular_seen (seen TEXT PRIMARY KEY, day TEXT NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS popular_seen_day ON popular_seen (day)",
+  "CREATE TABLE IF NOT EXISTS popular_salt (day TEXT PRIMARY KEY, salt TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL)",
 ];
 async function makeTables(db: Database): Promise<void> {

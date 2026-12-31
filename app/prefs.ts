@@ -38,6 +38,8 @@ export type Prefs = {
   wishes: string[];
   /** Level the word of the day comes from, 1 to 7. */
   daily: number;
+  /** Whether this person's look-ups count toward World Search. */
+  share: boolean;
   study: Study;
   at: string;
 };
@@ -59,14 +61,16 @@ export function prefs(): Prefs {
   return {
     wishes: Array.isArray(saved?.wishes) ? saved.wishes.filter((w: unknown) => typeof w === "string").slice(-MOST_WISHES) : [],
     daily: [1, 2, 3, 4, 5, 6, 7].includes(saved?.daily) ? saved.daily : 1,
+    share: saved?.share !== false,
     study: tidyStudy(saved?.study),
     at: typeof saved?.at === "string" ? saved.at : "",
   };
 }
 /** The choices as they are saved and sent. Options left as they were are left out, so they follow if the usual one ever changes. */
-export function savedPrefs(all: Prefs = prefs()): Omit<Prefs, "study"> & { study: Partial<Study> } {
+export function savedPrefs(all: Prefs = prefs()): Omit<Prefs, "study" | "share"> & { study: Partial<Study>; share?: false } {
   const study = Object.fromEntries(Object.entries(all.study).filter(([name, choice]) => choice !== STUDY[name as keyof Study].from));
-  return { ...all, study };
+  const { share, ...rest } = all;
+  return { ...rest, study, ...(share ? {} : { share }) };
 }
 export const setPrefs = (change: Partial<Prefs>) => localStorage.setItem(KEY, JSON.stringify(savedPrefs({ ...prefs(), ...change, at: new Date().toISOString() })));
 export const setStudy = (change: Partial<Study>) => setPrefs({ study: { ...prefs().study, ...change } });

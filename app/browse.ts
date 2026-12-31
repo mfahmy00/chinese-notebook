@@ -7,16 +7,19 @@ import { findRows, type Row, rowOf } from "../src/rows.ts";
 import { definition, keepButton, type StudyHost } from "./card.ts";
 import { examplesFor } from "./examples.ts";
 import { characterHint, characters, type Child, h, playButtons } from "./parts.ts";
+import { popularWords } from "./popular.ts";
 import { prefs } from "./prefs.ts";
 import { dueWords, heldBack, startQuiz } from "./quiz.ts";
 import { speak } from "./voice.ts";
 
 /** "1" to "7" for a level, or a part of the notebook. */
 type Deck = string;
+/** World Search has its own list. Its cards are looked through like those of any other. */
+const POPULAR = "popular";
 const DECK = /^#deck=([1-7]|saved|words|sentences)$/;
 /** After ~ comes the character whose page the card was opened from, which is then the way back. */
-const CARD = /^#see=([1-7]|saved|words|sentences)\/([^~]+)(?:~(.+))?$/;
-export const deckLink = (deck: Deck) => `#deck=${deck}`;
+const CARD = /^#see=([1-7]|saved|words|sentences|popular)\/([^~]+)(?:~(.+))?$/;
+export const deckLink = (deck: Deck) => (deck === POPULAR ? "#world" : `#deck=${deck}`);
 const cardLink = (deck: Deck, id: string, from = "") => `#see=${deck}/${encodeURIComponent(id)}${from && `~${from}`}`;
 export const isBrowsing = (hash: string) => DECK.test(hash) || CARD.test(hash);
 const isLevel = (deck: Deck) => /^\d$/.test(deck);
@@ -27,7 +30,7 @@ export const MINE: Record<string, { name: string; only: (word: SavedWord) => boo
   sentences: { name: "Sentences and phrases", only: (w) => Boolean(w.parts) },
   saved: { name: "Everything together", only: () => true },
 };
-const nameOf = (deck: Deck) => (isLevel(deck) ? `Level ${deck}` : `My ${deck === "saved" ? "notebook" : deck}`);
+const nameOf = (deck: Deck) => (deck === POPULAR ? "World Search" : isLevel(deck) ? `Level ${deck}` : `My ${deck === "saved" ? "notebook" : deck}`);
 
 // ------------------------------------------------------------------ What is in a deck
 
@@ -48,6 +51,7 @@ function ask(host: StudyHost, what: string, get: () => Promise<boolean>): void {
 
 /** Null while the dictionary is still opening. */
 function rowsOf(host: StudyHost, deck: Deck): Row[] | null {
+  if (deck === POPULAR) return popularWords().map(rowOf);
   if (!isLevel(deck)) return host.notebook().browse({ sort: "recent" }).words.filter(MINE[deck].only).map((w) => rowOf(w.card));
   const rows = levels.get(deck);
   if (!rows) {
@@ -231,7 +235,7 @@ function cardView(host: StudyHost, deck: Deck, id: string, from = ""): Child[] {
   const notebook = host.notebook();
   const cardOf = (word: string) => notebook.get(word)?.card ?? cards.get(word);
   // The next few are fetched along with this one, so swiping doesn't wait.
-  const near = rows.slice(Math.max(0, at - 2), at + 6).map((r) => r.id).filter((word) => !cardOf(word));
+  const near = rows.slice(Math.max(0, at - 2), at + 16).map((r) => r.id).filter((word) => !cardOf(word));
   const card = cardOf(id);
   const fetchNear = async () => {
     const found = await host.work("cards", { ids: near });
@@ -239,16 +243,7 @@ function cardView(host: StudyHost, deck: Deck, id: string, from = ""): Child[] {
     return Boolean(found);
   };
   if (near.length) ask(host, `cards ${near[0]}`, fetchNear);
-  opening = !card;
-  if (!card) return [back, h("p", { class: "quiet" }, "Opening the dictionary…")];
-
   justSeen = id;
-  localStorage.setItem(PLACES, JSON.stringify({ ...places(), [deck]: id }));
-  const { accent, autoplay, spelling } = prefs().study;
-  if (said !== id) {
-    said = id;
-    if (autoplay) speak(card, accent, () => {});
-  }
   const go = (step: number): boolean => {
     const next = rows[at + step];
     if (!next) return false;
@@ -262,6 +257,21 @@ function cardView(host: StudyHost, deck: Deck, id: string, from = ""): Child[] {
   const step = (label: string, by: number, key: string) =>
     h("button", { type: "button", class: "step", "aria-label": label, "data-key": key, disabled: !rows[at + by], click: () => go(by) }, by < 0 ? "←" : "→");
 
+  const top = h("div", { class: "quiz-top" }, back, h("span", { class: "quiet" }, `${(at + 1).toLocaleString()} of ${rows.length.toLocaleString()}${rows === all ? "" : " found"}`));
+  const bar = (middle: Child) => h("div", { class: "grades steps-bar" }, step("Previous word", -1, "ArrowLeft"), middle, step("Next word", 1, "ArrowRight"));
+  opening = !card;
+  // The list already knows the word itself, so someone going fast sees it at once, and no step is lost while the rest comes.
+  if (!card) {
+    const face = h("article", { class: "word-page flashcard see" }, h("p", { class: "han early", lang: "zh-Hant" }, rows[at].traditional), h("p", {}, rows[at].pinyin), h("p", {}, rows[at].english), bar(null));
+    swipes(face, go);
+    return [top, face];
+  }
+  localStorage.setItem(PLACES, JSON.stringify({ ...places(), [deck]: id }));
+  const { accent, autoplay, spelling } = prefs().study;
+  if (said !== id) {
+    said = id;
+    if (autoplay) speak(card, accent, () => {});
+  }
   const progress = notebook.progress(id);
   const stage = stageOf(progress);
   const choose = (on: boolean) => () => { notebook.choose(id, on); host.chose(deck); host.save(); host.redraw(); };
@@ -272,10 +282,10 @@ function cardView(host: StudyHost, deck: Deck, id: string, from = ""): Child[] {
   const face = h("article", { class: `word-page flashcard see${came ? (came > 0 ? " from-right" : " from-left") : ""}` },
     characters(card, "all", spelling), characterHint(), playButtons(card), keepButton(host, card), ...definition(card), h("h2", {}, "Example sentences"),
     examplesFor(host, card, h("p", { class: "quiet" }, "None for this one yet.")),
-    h("div", { class: "grades steps-bar" }, step("Previous word", -1, "ArrowLeft"), middle, step("Next word", 1, "ArrowRight")));
+    bar(middle));
   came = 0;
   swipes(face, go);
-  return [h("div", { class: "quiz-top" }, back, h("span", { class: "quiet" }, `${(at + 1).toLocaleString()} of ${rows.length.toLocaleString()}${rows === all ? "" : " found"}`)), face];
+  return [top, face];
 }
 
 /** `level` gives a level's way into studying, and what to say about it. */

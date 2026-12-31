@@ -20,11 +20,11 @@ export function h(tag: string, props: Props, ...children: Child[]): HTMLElement 
 
 const noticeBox = document.querySelector<HTMLElement>("#notice")!;
 let noticeTimer = 0;
-export function notify(text: string, undo?: () => void): void {
+export function notify(text: string, undo?: () => void, label = "Undo", time = 8000): void {
   clearTimeout(noticeTimer);
   noticeBox.replaceChildren(text);
-  if (undo) noticeBox.append(h("button", { type: "button", click: () => { noticeBox.replaceChildren(); undo(); } }, "Undo"));
-  noticeTimer = window.setTimeout(() => noticeBox.replaceChildren(), 8000);
+  if (undo) noticeBox.append(h("button", { type: "button", click: () => { noticeBox.replaceChildren(); undo(); } }, label));
+  noticeTimer = window.setTimeout(() => noticeBox.replaceChildren(), time);
 }
 
 /** A word's level in Taiwan's official list. Nothing for words that aren't on it. */

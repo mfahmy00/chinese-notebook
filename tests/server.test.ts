@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import { nextAt, sendReminders } from "../server/remind.ts";
+import { tidyPopular } from "../server/popular.ts";
 import worker from "../server/worker.ts";
 import { testDatabase } from "./d1.ts";
 
@@ -268,4 +269,71 @@ test("a database from before several reminders gets what it lacks, and keeps its
   await sendReminders(env as any);
   assert.equal(asked.length, 1);
   assert.equal(device().always, 0);
+});
+
+// ------------------------------------------------------------------ World Search
+
+const BANK = "銀行|银行|yin2 hang2";
+const popularNow = async () => {
+  // Lists are kept for five minutes for each database, so a fresh wrapper asks again.
+  const again = { ...env, DB: { ...env.DB } };
+  return (await (await worker.fetch(new Request(`${SITE}/api/popular`), again as any)).json()) as any;
+};
+const lookUp = (body: unknown, who = "a", origin = SITE) =>
+  worker.fetch(new Request(`${SITE}/api/popular`, { method: "POST", headers: { origin, "cf-connecting-ip": `${visitor}-${who}` }, body: JSON.stringify(body) }), env as any);
+const fingerprint = async (text: string) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).toString("hex");
+
+test("words are ranked by how many look them up, once a day each, and one alone isn't shown", async () => {
+  for (let i = 0; i < 4; i++) await lookUp({ word: BANK });
+  assert.deepEqual((await popularNow()).week.words, []);
+  await lookUp({ word: BANK }, "b");
+  await lookUp({ word: BANK }, "c");
+  for (const who of ["a", "b"]) await lookUp({ word: "吃|吃|chi1" }, who);
+  await lookUp({ word: "水|水|shui3" });
+  const { week, ever } = await popularNow();
+  assert.deepEqual(week.words, [[BANK, 3], ["吃|吃|chi1", 2]]);
+  assert.deepEqual(ever, week);
+});
+
+test("this week leaves out older look-ups, and all time keeps them", async () => {
+  for (const who of ["a", "b"]) await lookUp({ word: BANK }, who);
+  env.DB.raw.exec("UPDATE popular SET day = '2020-01-01' WHERE day != ''");
+  const { week, ever } = await popularNow();
+  assert.deepEqual([week.words, ever.words], [[], [[BANK, 2]]]);
+});
+
+test("a sentence is only a fingerprint until three people looked it up, and then its text is asked for", async () => {
+  const chinese = "我想回家。";
+  const sentence = await fingerprint(chinese);
+  const text = { sentence, chinese, english: "I want to go home." };
+  const stored = () => JSON.stringify(["popular", "popular_text", "popular_seen"].map((t) => env.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
+  assert.deepEqual(await result(await lookUp({ sentence })), [200, {}]);
+  assert.deepEqual(await result(await lookUp({ sentence }, "b")), [200, {}]);
+  // Sent too early, by someone who wants to put it there, it isn't taken.
+  await lookUp(text, "b");
+  assert.ok(!stored().includes("回家"));
+  assert.deepEqual((await popularNow()).ever.sentences, []);
+  assert.deepEqual(await result(await lookUp({ sentence }, "c")), [200, { text: true }]);
+  // The text must be what the fingerprint was made from.
+  assert.equal((await lookUp({ ...text, chinese: "你好嗎。" }, "c")).status, 400);
+  await lookUp(text, "c");
+  assert.deepEqual((await popularNow()).week.sentences, [{ chinese, english: "I want to go home.", count: 3 }]);
+  assert.deepEqual(await result(await lookUp({ sentence }, "d")), [200, {}]);
+});
+
+test("nothing kept says who looked something up, and what could tell visitors apart is gone the next day", async () => {
+  await lookUp({ word: BANK }, "b");
+  const everything = () => JSON.stringify(["popular", "popular_text", "popular_seen", "popular_salt"].map((t) => env.DB.raw.prepare(`SELECT * FROM ${t}`).all()));
+  assert.ok(!everything().includes(`${visitor}-b`));
+  await tidyPopular(env as any, Date.now() + 86_400_000);
+  assert.equal(env.DB.raw.prepare("SELECT (SELECT COUNT(*) FROM popular_seen) + (SELECT COUNT(*) FROM popular_salt) AS n").get()!.n, 0);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM popular").get()!.n, 2);
+  await tidyPopular(env as any, Date.now() + 20 * 86_400_000);
+  assert.equal(env.DB.raw.prepare("SELECT COUNT(*) AS n FROM popular").get()!.n, 1);
+});
+
+test("World Search refuses other websites, odd requests and anything that could be personal", async () => {
+  assert.equal((await lookUp({ word: BANK }, "a", "https://elsewhere.example")).status, 403);
+  for (const body of [{ word: "bank" }, { word: "<b>|x|y" }, { word: 5 }, { sentence: "我想回家" }, {}, null]) assert.equal((await lookUp(body)).status, 400);
+  for (const chinese of ["我的電話是0912345678", "我是Matthew", "寄到a@b"]) assert.equal((await lookUp({ sentence: await fingerprint(chinese), chinese, english: "x" })).status, 400);
 });

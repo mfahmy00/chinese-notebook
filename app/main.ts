@@ -11,6 +11,7 @@ import { aiSettings, forgetAi } from "./ai.ts";
 import { forgetAnswers } from "./answers.ts";
 import { characterHint, characters, type Child, h, levelBadge, notify, playButtons, wordLink } from "./parts.ts";
 import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts";
+import { countLookUp, forgetCounted, onPopularPage, popularNow, popularView } from "./popular.ts";
 import { forgetPrefs, NO_LIMIT, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
@@ -78,7 +79,7 @@ function startWorker(): Worker {
       }
     }
     // A word or quiz on screen is left alone: redrawing it would wipe a half-typed answer.
-    if (!location.hash || onTodayPage() || onCardsPage()) showMain();
+    if (!location.hash || onTodayPage() || onCardsPage() || onPopularPage()) showMain();
   });
   w.postMessage({ type: "load", folder: new URL(".", location.href).href } satisfies ToWorker);
   return w;
@@ -125,6 +126,7 @@ async function clearDevice(): Promise<void> {
   forgetPrefs();
   await forgetAnswers();
   forgetPlaces();
+  forgetCounted();
   await forgetSounds();
   await forgetStrokes();
   await stopReminders();
@@ -183,7 +185,10 @@ function keepSuggestion(suggestion: Suggestion, query: string): void {
   const { id } = suggestion.card;
   // The same phrase from the same search again, now perhaps from AI: not another look-up, but it may know more.
   if (lastPick === query + id && notebook.get(id)) notebook.enrich(suggestion);
-  else notebook.recordSuggestion(query, suggestion);
+  else {
+    notebook.recordSuggestion(query, suggestion);
+    void countLookUp(suggestion);
+  }
   lastPick = query + id;
   save();
 }
@@ -213,6 +218,7 @@ function pick(card: Card, query: string, open = true): void {
     lastPick = query + card.id;
     notebook.record(query, card);
     save();
+    void countLookUp({ card });
   }
   if (open) location.hash = wordLink(card.id);
 }
@@ -357,7 +363,7 @@ function wordView(word: SavedWord): Child[] {
   };
   const fact = (name: string, ...value: Child[]) => [h("dt", {}, name), h("dd", {}, ...value)];
   return [
-    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
+    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : cameFrom === "#world" ? "← World Search" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
     h("article", { class: "word-page" },
       characters(card), characterHint(),
       playButtons(card),
@@ -476,19 +482,20 @@ function showMain(): void {
   const browsing = onNotebookPage();
   const settings = onSettingsPage();
   const options = onOptionsPage();
+  const popular = onPopularPage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, reviewPanel())) : browsing ? notebookView(notebook, showMain) : options ? optionsView(() => notebook, cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, [...reviewPanel(), ...popularNow(studying, () => { if (onTodayPage()) showMain(); })])) : browsing ? notebookView(notebook, showMain) : popular ? popularView(studying) : options ? optionsView(() => notebook, cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
     words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
-  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || options || lesson !== null || signing || input.value.trim()));
+  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || options || popular || lesson !== null || signing || input.value.trim()));
   document.body.classList.toggle("browsing", browsing);
   document.body.classList.toggle("home", atHome());
   // Flashcards are only for studying: no search box, word list or anything else around them.
   document.body.classList.toggle("studying", Boolean(cards));
   for (const link of document.querySelectorAll("nav a")) {
-    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : link.id === "to-cards" ? Boolean(cards) || (Boolean(quiz) && quizHome() !== "#today") : today || (Boolean(quiz) && quizHome() === "#today");
+    const here = link.id === "to-notebook" ? browsing : link.id === "to-account" ? signing : link.id === "to-cards" ? Boolean(cards) || (Boolean(quiz) && quizHome() !== "#today") : today || popular || (Boolean(quiz) && quizHome() === "#today");
     if (here) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
@@ -540,13 +547,13 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId() && !onOptionsPage() && !onCharacterPage()) cameFrom = onNotebookPage() || onTodayPage() || onCardsPage() ? location.hash : "";
+  if (!openWordId() && !onOptionsPage() && !onCharacterPage()) cameFrom = onNotebookPage() || onTodayPage() || onPopularPage() || onCardsPage() ? location.hash : "";
   showMain();
   if (!returnToRow()) scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });
 onChangedElsewhere(() => { notebook = openNotebook().notebook; showSaved(); showMain(); });
 
-if (onNotebookPage() || onTodayPage() || onCardsPage()) cameFrom = location.hash;
+if (onNotebookPage() || onTodayPage() || onPopularPage() || onCardsPage()) cameFrom = location.hash;
 // Decided before anything loads, so a page opened directly doesn't first flash the opening one.
 document.body.classList.toggle("home", atHome());
 showSaved();
@@ -582,7 +589,7 @@ const checkGoogle = () => {
     if (!location.hash) showMain();
   });
 };
-followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || location.hash.startsWith("#flashcards")));
+followUpdates(() => !input.value.trim() && (!location.hash || onTodayPage() || onPopularPage() || location.hash.startsWith("#flashcards")));
 checkGoogle();
 noteForReminder(() => notebook);
 addEventListener("online", checkGoogle);

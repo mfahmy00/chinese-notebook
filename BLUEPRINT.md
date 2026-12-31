@@ -128,6 +128,16 @@ Every saved word in one place. Choose a topic, a linguistic use, or both: "food 
 - A right sound with a wrong tone is pointed out, and Hard is suggested. If you type no tones it counts as right, with a reminder.
 - Rounds of ten, or another size (see Study options). Each topic can also be quizzed on its own. Extra practice on the same day hardly changes a gap.
 
+## World Search
+
+What everyone looks up most, this week and all time, with or without an account. Anything on it can be added to the notebook at once, or looked through card by card. The Today page shows the first five words.
+
+- **Nobody can tell who looked something up** (`server/popular.ts`). Only counts are kept. To count each visitor once a day, a scrambled mark is kept that can't be undone once that day's random ingredient is thrown away.
+- **A word** is sent as its place in the dictionary, and shows after two look-ups. Each app shows only words its own dictionary has, and leaves out vulgar ones.
+- **A sentence** is sent as a fingerprint, without its text. Once three people have looked up the same one, the app of the third is asked for the text. Sentences with digits, Latin letters or more than 40 characters never count.
+- People are told before their first look-up is counted, and can leave theirs out from that notice or on the page. The choice follows them to their other devices.
+- Only look-ups count: choosing a result, or keeping a translation. Adding a word from a card or from this page doesn't.
+
 ## Study options
 
 One page (`app/options.ts`), reached from Flashcards and Today. The choices follow the person to their other devices.
