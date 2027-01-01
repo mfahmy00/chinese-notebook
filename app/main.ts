@@ -14,6 +14,7 @@ import { notebookView, onNotebookPage, returnToPlace } from "./notebook-page.ts"
 import { countLookUp, forgetCounted, onPopularPage, popularNow, popularView } from "./popular.ts";
 import { forgetPrefs, NO_LIMIT, prefs } from "./prefs.ts";
 import { onSettingsPage, settingsView } from "./settings-page.ts";
+import { forgetWriting, onWritePage, writeView, writingInvitation } from "./write-page.ts";
 import { isSorting, sortInBackground } from "./sorter.ts";
 import { examplesFor } from "./examples.ts";
 import { exampleSentences, goDeeper, type Host, translate, translation } from "./suggest.ts";
@@ -127,6 +128,7 @@ async function clearDevice(): Promise<void> {
   await forgetAnswers();
   forgetPlaces();
   forgetCounted();
+  forgetWriting();
   await forgetSounds();
   await forgetStrokes();
   await stopReminders();
@@ -363,7 +365,7 @@ function wordView(word: SavedWord): Child[] {
   };
   const fact = (name: string, ...value: Child[]) => [h("dt", {}, name), h("dd", {}, ...value)];
   return [
-    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : cameFrom === "#world" ? "← World Search" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
+    h("a", { class: "back", href: cameFrom || "#" }, cameFrom ? (cameFrom.startsWith("#today") ? "← Today" : cameFrom === "#world" ? "← World Search" : cameFrom.startsWith("#write") ? "← My writing" : onCards(cameFrom) ? "← Flashcards" : "← Notebook") : input.value.trim() ? "← Back to results" : "← Home"),
     h("article", { class: "word-page" },
       characters(card), characterHint(),
       playButtons(card),
@@ -483,13 +485,14 @@ function showMain(): void {
   const settings = onSettingsPage();
   const options = onOptionsPage();
   const popular = onPopularPage();
+  const writing = onWritePage();
   const lesson = openLesson();
   const signing = onAccountPage();
-  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, [...reviewPanel(), ...popularNow(studying, () => { if (onTodayPage()) showMain(); })])) : browsing ? notebookView(notebook, showMain) : popular ? popularView(studying) : options ? optionsView(() => notebook, cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
+  main.replaceChildren(...(quiz ?? cards ?? (today ? (dictionaryState === "failed" ? failedView() : todayView(studying, [...reviewPanel(), ...writingInvitation(), ...popularNow(studying, () => { if (onTodayPage()) showMain(); })])) : browsing ? notebookView(notebook, showMain) : writing ? writeView({ ...host, checkReview: (reply, written) => work("review", { reply, written }), redraw: () => { if (onWritePage()) showMain(); } }) : popular ? popularView(studying) : options ? optionsView(() => notebook, cameFrom, () => { showSaved(); showMain(); }) : settings ? settingsView(() => { showSaved(); changed(); sort(); }) : lesson !== null ? lessonView(host, lesson) : signing ? accountView({
     words: notebook.words().length, aiKey: Boolean(aiSettings()), clear: clearDevice, redraw: () => { if (onAccountPage()) showMain(); },
   }) : word ? wordView(word) : resultsView())).filter((c): c is Node | string => Boolean(c)));
   // On a phone, the word list gives way while you are searching or reading a word.
-  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || options || popular || lesson !== null || signing || input.value.trim()));
+  document.body.classList.toggle("busy", Boolean(quiz || cards || word || settings || options || popular || writing || lesson !== null || signing || input.value.trim()));
   document.body.classList.toggle("browsing", browsing);
   document.body.classList.toggle("home", atHome());
   // Flashcards are only for studying: no search box, word list or anything else around them.
@@ -547,7 +550,7 @@ for (const link of document.querySelectorAll("[data-home]")) {
 }
 addEventListener("hashchange", () => {
   // Moving between related words keeps the original way back.
-  if (!openWordId() && !onOptionsPage() && !onCharacterPage()) cameFrom = onNotebookPage() || onTodayPage() || onPopularPage() || onCardsPage() ? location.hash : "";
+  if (!openWordId() && !onOptionsPage() && !onCharacterPage()) cameFrom = onNotebookPage() || onTodayPage() || onPopularPage() || onWritePage() || onCardsPage() ? location.hash : "";
   showMain();
   if (!returnToRow()) scrollTo(0, onNotebookPage() ? returnToPlace() : 0);
 });

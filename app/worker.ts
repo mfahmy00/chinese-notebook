@@ -3,7 +3,7 @@ import { type Building, type CharacterInfo, Characters } from "../src/characters
 import { type Card, Dictionary, type LookupResult } from "../src/dictionary.ts";
 import type { Lesson, Part, Topic } from "../src/notebook.ts";
 import { type Row, rowOf } from "../src/rows.ts";
-import { checkLesson, checkSentences, checkTranslation, plainPhrase, type Suggestion } from "../src/prompts.ts";
+import { checkLesson, checkSentences, checkTranslation, checkReview, plainPhrase, type Review, type Suggestion } from "../src/prompts.ts";
 
 export type Answer = { id: number; query: string; result: LookupResult; pieces: string[] };
 export type FromWorker = { type: "ready" } | { type: "failed" } | ({ type: "answer" } & Answer) | { type: "done"; id: number; result: unknown };
@@ -15,6 +15,7 @@ export type Example = { card: Card; parts: Part[]; source: string };
 export type Jobs = {
   translation: { input: { reply: string }; result: Suggestion[] | null };
   sentences: { input: { reply: string; word: string; topics: Topic[] }; result: Suggestion[] | null };
+  review: { input: { reply: string; written: string }; result: Review | null };
   lesson: { input: { reply: string; point: string }; result: Lesson | null };
   plain: { input: { chinese: string; english: string }; result: Suggestion[] | null };
   cards: { input: { ids: string[] }; result: Card[] | null };
@@ -90,6 +91,7 @@ async function work(dictionary: Dictionary, { job, input }: Job): Promise<Jobs[k
   switch (job) {
     case "translation": return checkTranslation(input.reply, dictionary);
     case "sentences": return checkSentences(input.reply, input.word, input.topics, dictionary);
+    case "review": return checkReview(input.reply, input.written, dictionary, (chinese, english) => sound(dictionary, chinese, english));
     case "lesson": return checkLesson(input.reply, input.point, dictionary);
     case "plain": {
       const made = await sound(dictionary, input.chinese, input.english);

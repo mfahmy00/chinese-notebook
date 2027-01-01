@@ -138,6 +138,15 @@ What everyone looks up most, this week and all time, with or without an account.
 - People are told before their first look-up is counted, and can leave theirs out from that notice or on the page. The choice follows them to their other devices.
 - Only look-ups count: choosing a result, or keeping a translation. Adding a word from a card or from this page doesn't.
 
+## Check my Chinese
+
+Someone writes up to 200 characters of Chinese, and may add what they meant in English. AI rates it, corrects it, lists the mistakes and offers other ways to say it. It needs the person's own AI key. It is on the Today page, and is offered under a Chinese sentence in the search box.
+
+- **Rating:** 1 to 10, and 1 to 5 for grammar, word choice and how natural it sounds, each with a fixed meaning in the prompt (`reviewPrompt`). Simple but correct Chinese is a 10. Simplified characters, punctuation and words used only in Taiwan or only in mainland China aren't mistakes.
+- **Each mistake is something to learn.** A wrong word offers the right one from the dictionary. A grammar mistake offers a lesson: it saves the corrected sentence with that grammar point, and opens the lesson, which is written once and kept in the notebook.
+- **The answer is checked** (`checkReview`): mistakes must quote what was really written, words to learn must be in the dictionary, and corrected sentences get their pinyin from the dictionary like everything else. Something with mistakes never gets a 10.
+- Checking the same text again is free, and what was written is never counted in World Search.
+
 ## Study options
 
 One page (`app/options.ts`), reached from Flashcards and Today. The choices follow the person to their other devices.

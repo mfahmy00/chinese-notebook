@@ -304,6 +304,31 @@ a.part:hover strong { color: var(--blue); }
 h1 + .quiet + .tabs { margin-top: 1rem; }
 .study section > .title:not(:first-child) { margin-top: 2rem; }
 .privacy .row { margin-top: .5rem; }
+.write { display: grid; gap: .9rem; margin: 1rem 0 1.5rem; }
+.write textarea, .write input { width: 100%; font-size: 1.05rem; color: inherit; padding: .6rem .75rem; background: var(--sheet); border: 2px solid var(--grid); border-radius: 4px; }
+.write textarea { font-size: 1.5rem; line-height: 1.5; resize: vertical; }
+.write input { font-family: inherit; }
+.write .verdict { margin: 0; }
+.write .verdict:empty { display: none; }
+.write .play { margin: 0; align-items: center; }
+.score { display: grid; grid-template-columns: auto 1fr; gap: 1.25rem; align-items: center; }
+.score h2 { margin: 0; font-size: 1.15rem; }
+.mark { color: var(--blue); white-space: nowrap; }
+.mark strong { font-size: 3.2rem; line-height: 1; }
+.mark span { font-size: 1.1rem; color: var(--soft); }
+.aspects { align-items: center; }
+.aspects progress { width: 6rem; height: .45rem; accent-color: var(--blue); vertical-align: middle; }
+.mine { line-height: 1.9; }
+.slip { background: none; color: var(--red); text-decoration: underline wavy; text-underline-offset: .3em; }
+.slip sup { font-size: .6em; text-decoration: none; margin-left: .1em; }
+.review .sentence-tools { display: block; }
+.review .sentence-tools .play { margin: .75rem 0 .5rem; }
+.numbered { padding-left: 1.4rem; }
+.numbered > li::marker { color: var(--red); font-weight: 600; }
+.learn { margin-top: .5rem; }
+.learn .action { white-space: normal; text-align: left; }
+.fixed { padding: 0; list-style: none; }
+.fixed > li + li { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .listen { display: grid; justify-items: center; gap: .75rem; padding: 1rem 0; }
 .word-page .listen .listen-again { width: 5.5rem; height: 5.5rem; padding: 0 0 0 .3rem; font-size: 2rem; border-radius: 50%; }
 .today-count { color: var(--blue); margin-top: .25rem; }

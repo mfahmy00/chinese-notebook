@@ -8,6 +8,7 @@ import { feedbackBox } from "./feedback.ts";
 import { askGoogle, findGoogle, googleReady } from "./google.ts";
 import { type Child, h } from "./parts.ts";
 import { prefs } from "./prefs.ts";
+import { writingLink } from "./write-page.ts";
 
 /** What suggestions and lessons need from the page that shows them. */
 export type Host = {
@@ -43,7 +44,7 @@ async function run(host: Host, kind: Kind, what: string, ask: () => Promise<Answ
   latest[kind] = request;
   // Each AI model and Google answer differently, so each has its own saved answers.
   const question = [kind === "sentences" ? kind : "translation", kind === "google" ? kind : aiSettings()!.model, sameQuestion(what)].join("|");
-  const before = again ? null : await recall(question);
+  const before = again ? null : await recall<Suggestion[]>(question);
   if (before) {
     Object.assign(request, { state: "done", found: before, saved: true });
     if (latest[kind] === request) host.redraw();
@@ -131,6 +132,8 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
   const ai = about("ai", query);
   const deeper = () => void goDeeper(host, query);
   const parts: Child[] = [];
+  // Someone who typed a whole sentence in Chinese may have written it themselves.
+  const mine = isChinese(query) && !inDictionary && h("p", {}, h("a", { href: writingLink(query) }, "Did you write this? Check my Chinese"));
   if (google) parts.push(...outcome(host, google, "How to say it", { again: () => void translate(host, query) }));
   else if (!inDictionary && !(ai && !googleReady())) parts.push(h("button", { type: "button", class: "action", click: () => void translate(host, query) }, `Translate “${query}”`));
   else if (inDictionary && googleReady()) parts.push(h("button", { type: "button", class: "link", click: () => void translate(host, query) }, "Translate with Google"));
@@ -142,7 +145,7 @@ export function translation(host: Host, query: string, inDictionary: boolean): H
     parts.push(h("div", { class: "deeper" }, h("button", { type: "button", class: "action quiet-action", click: deeper }, "Go deeper with AI"),
       h("small", {}, aiSettings() ? "Natural ways to say it, when to use each, and the grammar. Uses a little of your credit." : "Natural ways to say it, when to use each, and the grammar. Needs your own AI key.")));
   }
-  return h("section", { class: "suggested" }, ...parts);
+  return h("section", { class: "suggested" }, ...parts, mine);
 }
 
 /** Example sentences on a word's page. Only this section is redrawn. */

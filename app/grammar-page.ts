@@ -16,6 +16,14 @@ export function openLesson(): string | null {
   }
 }
 
+/** Someone who came here from checking their writing goes back there, also after looking at a phrase in between. */
+let fromWriting = false;
+addEventListener("hashchange", ({ oldURL }) => {
+  if (openLesson() === null) return;
+  const before = oldURL.split("#")[1] ?? "";
+  fromWriting = before.startsWith("write") || (fromWriting && before.startsWith("word="));
+});
+
 /** Lessons being written, and those that failed with the reason. */
 const pending = new Map<string, "working" | string>();
 /** What the AI said back about your feedback, shown until the app is closed. */
@@ -46,7 +54,7 @@ export function lessonView(host: Host, point: string): Child[] {
   const notebook: Notebook = host.notebook();
   const lesson = notebook.lesson(point);
   const phrases = notebook.grammar().get(point) ?? [];
-  const back = h("a", { class: "back", href: phrases[0] ? wordLink(phrases[0].card.id) : "#notebook" }, phrases[0] ? `← ${phrases[0].card.traditional}` : "← Notebook");
+  const back = fromWriting ? h("a", { class: "back", href: "#write" }, "← My writing") : h("a", { class: "back", href: phrases[0] ? wordLink(phrases[0].card.id) : "#notebook" }, phrases[0] ? `← ${phrases[0].card.traditional}` : "← Notebook");
   const title = h("h1", { class: "point" }, point);
   if (!lesson) {
     if (!aiSettings()) return [back, h("article", { class: "word-page" }, title, h("p", {}, "Lessons are written by AI. "), h("a", { href: "#settings" }, "Turn on AI"))];

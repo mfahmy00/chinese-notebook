@@ -1,8 +1,7 @@
 // Answers already paid for, kept on this device so that asking the same thing again is instant and free.
-import type { Suggestion } from "../src/prompts.ts";
 
 const MOST = 500;
-type Answer = { at: number; found: Suggestion[] };
+type Answer = { at: number; found: unknown };
 
 async function use<T>(run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -26,10 +25,10 @@ async function use<T>(run: (store: IDBObjectStore) => IDBRequest<T>): Promise<T>
 export const sameQuestion = (text: string) => text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim().replace(/[.。]+$/, "");
 
 // Storage can be refused or full. Then the question is simply asked again.
-export const recall = (question: string): Promise<Suggestion[] | null> =>
-  use<Answer | undefined>((s) => s.get(question)).then((a) => a?.found ?? null, () => null);
+export const recall = <T>(question: string): Promise<T | null> =>
+  use<Answer | undefined>((s) => s.get(question)).then((a) => (a?.found as T) ?? null, () => null);
 
-export async function remember(question: string, found: Suggestion[]): Promise<void> {
+export async function remember(question: string, found: unknown): Promise<void> {
   try {
     await use((s) => s.put({ at: Date.now(), found } satisfies Answer, question));
     if ((await use((s) => s.count())) > MOST) {
